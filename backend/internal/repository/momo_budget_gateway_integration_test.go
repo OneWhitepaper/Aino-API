@@ -200,7 +200,13 @@ func TestMomoBudgetChatRejectsPaidRequestsBeforeLoopbackUpstream(t *testing.T) {
 	require.NoError(t, err)
 	second := dispatch(valid, uuid.NewString())
 	require.Equal(t, http.StatusPaymentRequired, second.Code, second.Body.String())
-	require.Contains(t, second.Body.String(), "MOMO_MONTHLY_BUDGET_EXCEEDED")
+	var refusal struct {
+		Error struct{ Type, Code, Message string }
+	}
+	require.NoError(t, json.Unmarshal(second.Body.Bytes(), &refusal))
+	require.Equal(t, "insufficient_quota", refusal.Error.Type)
+	require.Equal(t, "MOMO_MONTHLY_BUDGET_EXCEEDED", refusal.Error.Code)
+	require.Contains(t, refusal.Error.Message, "monthly model budget")
 	require.EqualValues(t, 1, r.upstreamCalls.Load())
 	for user, expected := range map[int64]string{payer: decimal.NewFromInt(100).Sub(decimal.RequireFromString(charged)).StringFixed(8), member: "100.00000000"} {
 		var amount string
@@ -235,4 +241,34 @@ func TestMomoBudgetChatRejectsPaidRequestsBeforeLoopbackUpstream(t *testing.T) {
 	var amount string
 	require.NoError(t, db.QueryRowContext(r.ctx, `SELECT balance::text FROM users WHERE id=$1`, member).Scan(&amount))
 	require.Equal(t, "100.00000000", amount)
+}
+
+func TestMomoBudgetDashboardWarnsOnHoldsAndCurrentMonthSettlements(t *testing.T) {
+	f := newMomoBudgetGatewayFixture(t)
+	db := repository.GetIntegrationDB()
+	var keyID int64
+	require.NoError(t, db.QueryRowContext(f.ctx, `SELECT id FROM api_keys WHERE user_id=$1 AND desktop_app='momo'`, f.payerID).Scan(&keyID))
+	now := time.Now().UTC()
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	add := func(status, amount, settled string, when time.Time) {
+		t.Helper()
+		_, err := db.ExecContext(f.ctx, `INSERT INTO personal_funding_reservations(request_id,api_key_id,member_user_id,source,status,amount,settled_amount,created_at) VALUES($1,$2,$3,'personal_balance',$4,$5,$6,$7)`, uuid.NewString(), keyID, f.payerID, status, amount, settled, when)
+		require.NoError(t, err)
+	}
+	s := service.NewMomoOrganizationService(db, f.workspace)
+	check := func(status, settled, held string) {
+		t.Helper()
+		orgs, err := s.List(f.ctx, f.memberID)
+		require.NoError(t, err)
+		require.Len(t, orgs, 1)
+		require.Equal(t, &service.MomoBudgetOverview{Month: month.Format("2006-01"), Limit: "1.00000000", Settled: settled, Held: held, Status: status}, orgs[0].Budget)
+	}
+	add("settled", "1", "1", month.Add(-time.Second))
+	add("released", "1", "0", month)
+	add("settled", "1", "0.4", month)
+	check("normal", "0.40000000", "0.00000000")
+	add("dispatched", "0.4", "0", month)
+	check("warning", "0.40000000", "0.40000000")
+	add("reserved", "0.2", "0", month)
+	check("exhausted", "0.40000000", "0.60000000")
 }

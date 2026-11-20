@@ -98,6 +98,10 @@ onBeforeUnmount(() => { abort.abort(); clearInterval(poll) })
           <button v-if="manages(org)" type="button" class="btn btn-secondary btn-sm" :disabled="busy" :aria-expanded="selected?.id === org.id" @click="run(() => manage(org))">{{ t(`${ns}.manage`) }}</button>
         </div>
       </div>
+      <div v-if="exportsBilling(org) && org.current_budget" class="space-y-1 text-sm">
+        <p>{{ t(`${ns}.monthSummary`, { month: org.current_budget.month, limit: org.current_budget.limit_usd, settled: org.current_budget.settled_usd, held: org.current_budget.held_usd }) }}</p>
+        <p v-if="org.current_budget.status !== 'normal'" role="status" class="font-medium text-amber-800 dark:text-amber-300">{{ t(`${ns}.budgetStatus.${org.current_budget.status}`) }}</p>
+      </div>
       <form v-if="exportsBilling(org)" class="flex flex-wrap items-end gap-2" @submit.prevent="run(() => download(org))">
         <label class="text-sm">{{ t(`${ns}.month`) }}<input v-model="month" type="month" required class="input mt-1" /></label>
         <button type="submit" class="btn btn-secondary btn-sm" :disabled="busy">{{ t(`${ns}.export`) }}</button>

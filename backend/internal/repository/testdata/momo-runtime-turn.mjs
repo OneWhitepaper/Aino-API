@@ -6,6 +6,7 @@ import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { runMomoPortalBrowser } from './momo-portal-browser.mjs';
 
 const [checkout, portal] = process.argv.slice(2);
 const origin = new URL(portal);
@@ -16,7 +17,8 @@ assert.ok(origin.port);
 
 const { MOMO_WORKSPACE_SLUG: workspace, MOMO_PANEL_TOKEN: panelToken, HOME: data } = process.env;
 assert.match(workspace, /^m-[0-9a-f]{24}$/);
-assert.ok(panelToken);
+const browser = process.env.MOMO_BROWSER_CLI;
+assert.ok(panelToken || browser);
 const load = (path) => import(pathToFileURL(join(checkout, path)));
 const [{ verificationServerArgs, verificationServerEnvironment }, { freePortBlock }, { waitForExit }] = await Promise.all([
   load('scripts/control-omb.ts'),
@@ -30,6 +32,7 @@ const publicOrigin = `https://${publicHost}`;
 const env = {
   ...verificationServerEnvironment({ OMB_DEV_TRUST_LOCAL_BROWSER: '0' }, data, port),
   OMB_PUBLIC_URL: publicOrigin,
+  ...(browser ? { OMB_STATIC_DIR: join(checkout, 'dist') } : {}),
   OMB_DISABLE_MODEL_MANIFEST_FETCH: '1',
   OMB_DISABLE_MODEL_CATALOG_FETCH: '1',
   MOMO_PORTAL_ORIGIN: portal,
@@ -57,9 +60,11 @@ const requestSignal = () => AbortSignal.any([abort.signal, AbortSignal.timeout(5
 function workspaceRequest(path, { cookie, body } = {}) {
   const headers = { host: publicHost, 'x-forwarded-proto': 'https', 'sec-fetch-site': 'same-origin' };
   if (cookie) headers.cookie = cookie;
-  if (body) Object.assign(headers, { origin: publicOrigin, 'content-type': 'application/json' });
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  const method = payload === undefined ? 'GET' : 'POST';
+  if (payload !== undefined) Object.assign(headers, { origin: publicOrigin, 'content-type': 'application/json' });
   return new Promise((resolve, reject) => {
-    const req = httpRequest(`${local}${path}`, { method: body ? 'POST' : 'GET', headers, signal: requestSignal() }, async (res) => {
+    const req = httpRequest(`${local}${path}`, { method, headers, signal: requestSignal() }, async (res) => {
       try {
         res.setEncoding('utf8');
         let text = '';
@@ -67,12 +72,12 @@ function workspaceRequest(path, { cookie, body } = {}) {
         resolve({ status: res.statusCode, headers: res.headers, text });
       } catch (error) { reject(error); }
     });
-    req.on('error', reject).end(body ? JSON.stringify(body) : undefined);
+    req.on('error', reject).end(payload);
   });
 }
 
-function checkedJSON(response, status, text = response.text) {
-  assert.equal(response.status, status, text);
+function checkedJSON({ status, text }, expected) {
+  assert.equal(status, expected, text);
   return JSON.parse(text);
 }
 
@@ -87,7 +92,7 @@ async function until(message, read) {
   throw new Error(message);
 }
 
-try {
+async function turn() {
   await until('MoMo server did not start', async () => {
     const health = await fetch(`${local}/api/health`, { signal: requestSignal() }).catch(() => null);
     return health?.ok && (await health.json()).pid === child.pid;
@@ -95,6 +100,11 @@ try {
   const anonymous = await workspaceRequest('/api/bots');
   assert.equal(anonymous.status, 401, anonymous.text);
 
+  if (browser) {
+    writeFileSync(process.env.MOMO_WORKSPACE_PORT_FILE, String(port), { mode: 0o600 });
+    await runMomoPortalBrowser({ browser, root: data, origin, publicHost, email: process.env.MOMO_FIXTURE_EMAIL });
+    return;
+  }
   const start = await workspaceRequest('/api/auth/momo/start');
   assert.equal(start.status, 302, start.text);
   const authorize = new URL(start.headers.location);
@@ -108,7 +118,7 @@ try {
     headers: { authorization: `Bearer ${panelToken}`, 'content-type': 'application/json' },
     body: JSON.stringify({ workspace, state, code_challenge: authorize.searchParams.get('code_challenge') }),
   });
-  const grant = checkedJSON(panel, 200, await panel.text());
+  const grant = checkedJSON({ status: panel.status, text: await panel.text() }, 200);
   assert.equal(grant.code, 0);
   const callback = new URL(grant.data.callback);
   assert.equal(callback.origin + callback.pathname, `${publicOrigin}/api/auth/momo/callback`);
@@ -132,9 +142,15 @@ try {
     const { messages } = checkedJSON(await workspaceRequest(`/api/threads/${bot.threadId}/messages`, { cookie: session }), 200);
     return messages.some((message) => message.role === 'bot' && message.text === 'fixture') ? messages : null;
   });
-  const messages = transcript.filter((message) => (message.role === 'user' && message.text === text) || (message.role === 'bot' && message.text === 'fixture'));
-  assert.deepEqual(messages.map(({ role, text }) => ({ role, text })), [{ role: 'user', text }, { role: 'bot', text: 'fixture' }]);
-  console.log(JSON.stringify({ session: signedIn.status, send: sent.status, messages: messages.map(({ role, text }) => ({ role, text })) }));
+  const messages = transcript
+    .filter((message) => (message.role === 'user' && message.text === text) || (message.role === 'bot' && message.text === 'fixture'))
+    .map(({ role, text }) => ({ role, text }));
+  assert.deepEqual(messages, [{ role: 'user', text }, { role: 'bot', text: 'fixture' }]);
+  console.log(JSON.stringify({ session: signedIn.status, send: sent.status, messages }));
+}
+
+try {
+  await turn();
 } catch (error) {
   if (log) console.error(log);
   throw error;

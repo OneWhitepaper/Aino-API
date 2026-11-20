@@ -112,6 +112,9 @@ func TestMomoOrganizationSeatsFinanceAndSessionRevocation(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, financeOrgs, 1)
 	require.Empty(t, financeOrgs[0].WorkspaceURL)
+	require.Nil(t, memberOrgs[0].Budget)
+	require.NotNil(t, financeOrgs[0].Budget)
+	require.Equal(t, "15.50000000", financeOrgs[0].Budget.Limit)
 
 	verifier := momoTestMaterial("org verifier")
 	state, challenge := momoTestMaterial("org state"), momoTestMaterial(verifier)

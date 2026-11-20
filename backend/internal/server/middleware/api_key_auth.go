@@ -224,7 +224,7 @@ func apiKeyAuthWithDeviceRouting(apiKeyService *service.APIKeyService, subscript
 		if !skipBilling {
 			fundedKey, fundedSub, fundingErr := resolveRequestFunding(c, apiKeyService, apiKey)
 			if fundingErr != nil {
-				AbortWithError(c, infraerrors.Code(fundingErr), infraerrors.Reason(fundingErr), infraerrors.Message(fundingErr))
+				abortRequestFundingError(c, apiKey, fundingErr)
 				return
 			}
 			apiKey = fundedKey

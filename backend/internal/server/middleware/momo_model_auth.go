@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -40,4 +41,26 @@ func enforceMomoModel(c *gin.Context, key *service.APIKey, access momoModelAcces
 		return false
 	}
 	return true
+}
+
+// Workspace chat uses the OpenAI-compatible error envelope, just like its successful
+// responses. A flat portal error would hide the funding decision behind a generic UI message.
+func abortRequestFundingError(c *gin.Context, key *service.APIKey, err error) {
+	status, code, message := infraerrors.Code(err), infraerrors.Reason(err), infraerrors.Message(err)
+	if !service.IsMomoWorkspaceModelKey(key) {
+		AbortWithError(c, status, code, message)
+		return
+	}
+	kind := "invalid_request_error"
+	switch code {
+	case "MOMO_MONTHLY_BUDGET_EXCEEDED":
+		kind = "insufficient_quota"
+		message = "This message would exceed your organization's monthly model budget. Contact the person who manages billing in OmniFlow."
+	case "FUNDING_UNAVAILABLE":
+		kind = "insufficient_quota"
+		message = "This workspace cannot pay for this model. Check the workspace wallet balance and model access in OmniFlow."
+	case "FUNDING_MODEL_LIMITS_UNAVAILABLE":
+		message = "The cost of this message could not be verified. Try a text-only message or contact your workspace administrator."
+	}
+	c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"message": message, "type": kind, "code": code}})
 }

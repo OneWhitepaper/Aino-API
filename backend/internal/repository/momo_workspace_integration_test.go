@@ -436,6 +436,39 @@ func TestMomoWorkspaceDeactivationRevokesAccessAndQueuesStopAcrossReenable(t *te
 	require.NoError(t, err)
 }
 
+func TestMomoWorkspaceSoftDeleteSupersedesInFlightStart(t *testing.T) {
+	r := newMomoIntegration(t)
+	user := r.user(t, service.StatusActive, false)
+	granted, err := r.workspaces.Grant(r.ctx, user.ID)
+	require.NoError(t, err)
+	slug := granted.Workspace.Slug
+	r.buyHosting(t, user)
+	started, release := make(chan struct{}), make(chan struct{})
+	releaseStart := sync.OnceFunc(func() { close(release) })
+	defer releaseStart()
+	r.fleet.beforeEnsure = func() { close(started); <-release }
+	ensured := make(chan error, 1)
+	go func() { _, err := r.workspaces.MakeReady(r.ctx, user.ID); ensured <- err }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Fleet did not accept the workspace start")
+	}
+	require.NoError(t, r.userRepo.Delete(r.ctx, user.ID))
+	releaseStart()
+	require.ErrorIs(t, <-ensured, service.ErrMomoWorkspaceState)
+	hosting, err := r.payments.GetMomoHostingEntitlement(r.ctx, user.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.MomoHostingPendingActivation, hosting.State)
+	require.ErrorIs(t, r.workspaces.CheckHostingAccess(r.ctx, user.ID), service.ErrMomoWorkspaceDenied)
+	require.NoError(t, service.NewMomoWorkspaceReconciler(r.workspaces).RunOnce(r.ctx))
+	require.Equal(t, []string{"ensure:" + slug, "suspend:" + slug}, r.fleet.calls())
+	stopped, err := r.repo.Get(r.ctx, user.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.MomoWorkspaceSuspended, stopped.Status)
+	require.Equal(t, slug, stopped.Slug)
+}
+
 func TestMomoWorkspaceStaleEnsureCannotUndoSuspend(t *testing.T) {
 	r := newMomoIntegration(t)
 	user := r.user(t, service.StatusActive, false)

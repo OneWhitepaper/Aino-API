@@ -67,7 +67,7 @@ func (s *MomoWorkspaceModelCredentials) ensure(ctx context.Context, workspace Mo
 		}
 		secret := momoModelSecret(s.signingKey, s.modelID, workspace, version)
 		candidate := &APIKey{UserID: workspace.UserID, Key: HashDesktopDeviceSecret(secret), Name: "MoMo workspace", Status: StatusActive,
-			DesktopManaged: true, DesktopCredentialType: DesktopCredentialTypeDevice, DesktopDeviceID: workspace.Slug,
+			DesktopManaged: true, DesktopApp: DesktopAppMoMo, DesktopCredentialType: DesktopCredentialTypeDevice, DesktopDeviceID: workspace.Slug,
 			DesktopKeyVersion: version, KeyHashType: "sha256", BillingPolicy: BillingPolicyBalanceOnly}
 		saved, changed, err := s.devices.EnsureDeviceKey(ctx, candidate, expected, expected != nil && !reauthorize, reauthorize)
 		if errors.Is(err, ErrDesktopDeviceKeyVersion) || errors.Is(err, ErrDesktopDeviceKeyRevoked) {

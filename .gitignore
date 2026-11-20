@@ -150,6 +150,11 @@ docs/*
 !docs/TEAM_SHARED_BILLING.md
 !docs/MOMO_HOSTING_BILLING.md
 !docs/MOMO_WORKSPACE.md
+!docs/MOMO_SAAS_DELIVERY.md
+!docs/verification/
+docs/verification/*
+!docs/verification/momo-migration-upgrade.md
+!docs/verification/momo-migration-upgrade/
 !docs/DESKTOP_DEVICE_INFO.md
 !docs/UPSTREAM_V0220_COMPATIBILITY.md
 !docs/VIDEO_API.md

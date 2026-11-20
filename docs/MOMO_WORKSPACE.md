@@ -43,7 +43,7 @@ A workspace keeps its host, control origin and domain across retry, stop and res
 
 ### Prepare each Linux host
 
-Follow the [MoMo Fleet Linux runbook](https://github.com/milind-soni/OpenMausBot/blob/main/docs/verification/momo-saas-linux.md) for setup, capacity checks, and stopped-workspace backup, export and restore.
+Use `docs/verification/momo-saas-linux.md` from the matching **MoMo-bot release branch** for setup, capacity checks, and stopped-workspace backup, export and restore. See the [SaaS delivery guide](MOMO_SAAS_DELIVERY.md) for an end-to-end preproduction walkthrough.
 
 1. Install the MoMo Fleet runtime and initialize Fleet on a supported systemd Linux host with Caddy and nftables. Use `openmausbot fleet init --domain <workspace_domain> --operator <operator-group>`. Give each host its own workspace DNS suffix; point wildcard DNS at that host and verify browser-trusted TLS for its generated workspace sites. Give the control origin a separate DNS name and certificate.
 2. Set `MOMO_PORTAL_ORIGIN` to the exact OmniFlow HTTPS origin and `MOMO_FLEET_TOKEN` to that host's token in `/etc/openmausbot/momo-agent.env`. Keep the file root-owned with mode `0600`. Set `MOMO_FLEET_CAPACITY` using measured CPU, memory, disk and recovery headroom. Set OmniFlow's `capacity` no higher than the registry limit minus entries managed outside OmniFlow. The agent counts all registry entries, including retained entries. Restart `openmausbot-fleet.service` after changing these settings. Keep the model signing key in OmniFlow; it is independent of the Fleet tokens.
@@ -98,5 +98,17 @@ The state, S256 challenge, and issued code and session are 32 bytes encoded as 4
 ## Verify in isolation
 
 Use disposable PostgreSQL and Redis, two loopback Fleet origins and a fresh browser profile. Run `CI=true go -C backend test -tags=integration ./internal/repository -run '^TestMomo(Workspace|Session|Organization)' -count=1` for workspace binding, paid and trial lifecycle, concurrent placement, loss of a Fleet reply, same-host recovery, and session invalidation. Check the customer dashboard and login confirmation through the real Vue routes with simulated upstream responses.
+
+### Capacity burst rehearsal
+
+To repeat the Fleet burst check with disposable PostgreSQL and Redis:
+
+```sh
+CI=true go -C backend test -v -tags=integration ./internal/repository -run '^TestMomoWorkspaceFleetCapacityBurst$' -count=3
+```
+
+Each run releases 80 open requests at once: two requests per customer across two OmniFlow service instances, with a paid term already prepared for each of the 40 customers. OmniFlow is configured for 12 and 18 placements on the two simulated Fleet hosts. On November 20, 2026, each of three runs opened 30 distinct workspaces, reused them on 30 retry requests, and returned 20 capacity responses for the remaining 10 customers. Their paid terms stayed pending; successful customers got one 14-day term each, with no duplicate workspace or ledger entry.
+
+The observed service-call p50 was 121–165 ms and p95 was 185–280 ms across the three runs on a local Apple Silicon machine with Docker Desktop, PostgreSQL 18.1 and Redis 8.4. These timings cover OmniFlow placement and activation against loopback stand-ins; measure provisioning and capacity separately on the intended Fleet hosts.
 
 A network-disabled Linux container can exercise real Unix account creation, UID/GID transitions, private homes and recovery with service substitutes. Run the Linux procedure above on disposable hosts to exercise real systemd, nftables, Caddy, health checks, storage limits, and data recovery. Local fixtures do not exercise production DNS, payment merchants or paid models.

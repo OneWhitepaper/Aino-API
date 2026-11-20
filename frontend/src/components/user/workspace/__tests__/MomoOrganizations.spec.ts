@@ -5,8 +5,8 @@ import type { MomoOrganization, MomoRole } from '@/api/momoOrganization'
 import zh from '@/i18n/locales/zh/workspace'
 import MomoOrganizations from '../MomoOrganizations.vue'
 
-const { list } = vi.hoisted(() => ({ list: vi.fn() }))
-vi.mock('@/api/momoOrganization', () => ({ momoOrganization: { list } }))
+const { list, open } = vi.hoisted(() => ({ list: vi.fn(), open: vi.fn() }))
+vi.mock('@/api/momoOrganization', () => ({ momoOrganization: { list, open } }))
 
 function result(role: MomoRole, status: 'normal' | 'warning' | 'exhausted') {
   const organization: MomoOrganization = {
@@ -16,7 +16,7 @@ function result(role: MomoRole, status: 'normal' | 'warning' | 'exhausted') {
   return { organizations: [organization], invitations: [] }
 }
 const render = () => mount(MomoOrganizations, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })] } })
-beforeEach(() => { list.mockReset(); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
+beforeEach(() => { list.mockReset(); open.mockReset(); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
 afterEach(() => vi.useRealTimers())
 
 describe('MoMo organization budget', () => {
@@ -32,6 +32,29 @@ describe('MoMo organization budget', () => {
       await flushPromises()
       expect(view.find('[role="status"]').exists()).toBe(false)
       expect(view.text()).toContain('待结算预留 0.00 USD')
+    } finally { view.unmount() }
+  })
+
+  it('remembers a full host after refresh and offers the link once a slot opens', async () => {
+    const row = result('admin', 'normal').organizations[0]
+    const pending = { ...row, workspace_status: 'provisioning' as const }
+    list.mockResolvedValueOnce({ organizations: [pending], invitations: [] })
+      .mockResolvedValueOnce({ organizations: [{ ...pending, waiting_for_capacity: true }], invitations: [] })
+      .mockResolvedValue({ organizations: [{ ...row, workspace_url: 'https://work.fixture.test/' }], invitations: [] })
+    open.mockRejectedValueOnce({ reason: 'MOMO_FLEET_CAPACITY' })
+    let view = render()
+    try {
+      await flushPromises()
+      await view.findAll('button')[0].trigger('click')
+      await flushPromises()
+      expect(view.get('[role="status"]').text()).toContain('等待空闲宿主')
+      view.unmount(); view = render()
+      await flushPromises()
+      expect(view.get('[role="status"]').text()).toContain('等待空闲宿主')
+      expect(view.findAll('button')[0].text()).toBe('查看状态')
+      await vi.advanceTimersByTimeAsync(30_000); await flushPromises()
+      expect(view.get('a').attributes('href')).toBe('https://work.fixture.test/')
+      expect(view.find('[role="status"]').exists()).toBe(false)
     } finally { view.unmount() }
   })
 

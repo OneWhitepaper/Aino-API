@@ -65,6 +65,16 @@ export interface RefundResult {
   subscription_days_deducted?: number
 }
 
+export interface MomoHostingRefundConfirmationRequest {
+  merchant_order: string
+  merchant_id: string
+  merchant_trade: string
+  amount: string
+  reference: string
+  note: string
+  confirmed: true
+}
+
 export const adminPaymentAPI = {
   getMomoHosting(params?: { user_id?: number; before_id?: number }) {
     return apiClient.get<MomoHostingInfo>('/admin/payment/momo-hosting', { params })
@@ -139,6 +149,10 @@ export const adminPaymentAPI = {
   /** Query and finalize a pending refund */
   queryRefund(id: number) {
     return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund/query`)
+  },
+
+  confirmMomoHostingRefund(id: number, data: MomoHostingRefundConfirmationRequest) {
+    return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund/confirm`, data)
   },
 
   // ==================== Channels ====================

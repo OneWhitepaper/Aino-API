@@ -10,7 +10,7 @@
       </header>
 
       <MomoWorkspaceEntry />
-      <MomoOrganizations />
+      <MomoOrganizations v-if="authStore.user" :key="authStore.user.id" />
 
       <div class="workspace-overview">
         <section class="workspace-connect" aria-labelledby="workspace-start">

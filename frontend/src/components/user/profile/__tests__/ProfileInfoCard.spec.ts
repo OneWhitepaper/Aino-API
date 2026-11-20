@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import type { User } from '@/types'
 
+const { copyToClipboard } = vi.hoisted(() => ({ copyToClipboard: vi.fn().mockResolvedValue(true) }))
+
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     fullPath: '/profile'
@@ -28,6 +32,8 @@ vi.mock('vue-i18n', async (importOriginal) => {
     ...actual,
     useI18n: () => ({
       t: (key: string, params?: Record<string, string>) => {
+        if (key === 'profile.accountId') return 'OmniFlow account ID'
+        if (key === 'profile.copyAccountId') return 'Copy account ID'
         if (key === 'profile.accountBalance') return 'Account Balance'
         if (key === 'profile.concurrencyLimit') return 'Concurrency Limit'
         if (key === 'profile.memberSince') return 'Member Since'
@@ -101,6 +107,24 @@ describe('ProfileInfoCard', () => {
     expect(wrapper.text()).toContain('User')
     expect(wrapper.get('[data-testid="profile-basics-panel"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="profile-auth-bindings-panel"]').exists()).toBe(true)
+  })
+
+  it('shows and copies the account ID as unformatted digits when signed in', async () => {
+    const wrapper = mount(ProfileInfoCard, {
+      props: { user: createUser({ id: 1234567 }) },
+      global: { stubs: { Icon: true } },
+    })
+    const copyButton = 'button[aria-label="Copy account ID"]'
+    const overview = wrapper.get('[data-testid="profile-overview-hero"]')
+
+    expect(overview.text()).toContain('OmniFlow account ID')
+    expect(overview.get('code').text()).toBe('1234567')
+    await overview.get(copyButton).trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith('1234567')
+
+    await wrapper.setProps({ user: null })
+    expect(overview.find(copyButton).exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('renders third-party source hints from profile sources', () => {

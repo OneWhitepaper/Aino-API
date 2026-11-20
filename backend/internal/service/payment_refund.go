@@ -210,7 +210,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	if err != nil {
 		return nil, nil, infraerrors.NotFound("NOT_FOUND", "order not found")
 	}
-	// REFUND_PENDING 只能通过 QueryAndFinalizeRefund 收敛：重新发起会重复扣减并向网关重复退款。
+	// Never resend a pending refund: the provider may already have paid it.
 	ok := []string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}
 	if !psSliceContains(ok, o.Status) {
 		return nil, nil, infraerrors.BadRequest("INVALID_STATUS", "order status does not allow refund")
@@ -545,6 +545,11 @@ func (s *PaymentService) finalizePendingRefundSuccess(ctx context.Context, p *Re
 	if err != nil {
 		return nil, err
 	}
+	if confirmation := p.momoHostingConfirmation; confirmation != nil {
+		if err := writePaymentAuditLogTx(txCtx, tx.Client(), p.OrderID, "MOMO_HOSTING_REFUND_CONFIRMED", confirmation.operator, confirmation.detail); err != nil {
+			return nil, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit refund finalization: %w", err)
 	}
@@ -699,6 +704,10 @@ func (s *PaymentService) returnHeldRefundDeduction(ctx context.Context, p *Refun
 }
 
 func createPaymentAuditLogTx(ctx context.Context, client *dbent.Client, oid int64, action string, detail map[string]any) error {
+	return writePaymentAuditLogTx(ctx, client, oid, action, "admin", detail)
+}
+
+func writePaymentAuditLogTx(ctx context.Context, client *dbent.Client, oid int64, action, operator string, detail map[string]any) error {
 	raw, err := json.Marshal(detail)
 	if err != nil {
 		return fmt.Errorf("marshal %s audit: %w", action, err)
@@ -707,7 +716,7 @@ func createPaymentAuditLogTx(ctx context.Context, client *dbent.Client, oid int6
 		SetOrderID(strconv.FormatInt(oid, 10)).
 		SetAction(action).
 		SetDetail(string(raw)).
-		SetOperator("admin").
+		SetOperator(operator).
 		Save(ctx); err != nil {
 		return fmt.Errorf("write %s audit: %w", action, err)
 	}

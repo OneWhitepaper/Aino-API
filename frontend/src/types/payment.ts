@@ -118,6 +118,8 @@ export interface PaymentOrder extends PaymentOrderDecimalFields {
   bonus_amount?: number
   payment_type: string
   out_trade_no: string
+  payment_trade_no?: string
+  manual_refund_confirmation?: { merchant_id: string }
   status: OrderStatus
   order_type: OrderType
   created_at: string

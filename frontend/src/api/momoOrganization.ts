@@ -7,6 +7,7 @@ export interface MomoOrganization {
   name: string
   role: MomoRole
   current_budget?: { month: string; limit_usd: string; settled_usd: string; held_usd: string; status: 'normal' | 'warning' | 'exhausted' }
+  waiting_for_capacity?: boolean
   seats: number
   workspace_status: MomoWorkspace['workspace']['status']
   workspace_url?: string

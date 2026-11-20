@@ -34,15 +34,16 @@ type MomoBudgetOverview struct {
 }
 
 type MomoOrganization struct {
-	Budget         *MomoBudgetOverview `json:"current_budget,omitempty"`
-	ID             int64               `json:"id"`
-	Name           string              `json:"name"`
-	Role           string              `json:"role,omitempty"`
-	Seats          int                 `json:"seats"`
-	WorkspaceSlug  string              `json:"workspace_slug,omitempty"`
-	WorkspaceURL   string              `json:"workspace_url,omitempty"`
-	WorkspaceState string              `json:"workspace_status,omitempty"`
-	ExpiresAt      time.Time           `json:"expires_at"`
+	Budget             *MomoBudgetOverview `json:"current_budget,omitempty"`
+	WaitingForCapacity bool                `json:"waiting_for_capacity,omitempty"`
+	ID                 int64               `json:"id"`
+	Name               string              `json:"name"`
+	Role               string              `json:"role,omitempty"`
+	Seats              int                 `json:"seats"`
+	WorkspaceSlug      string              `json:"workspace_slug,omitempty"`
+	WorkspaceURL       string              `json:"workspace_url,omitempty"`
+	WorkspaceState     string              `json:"workspace_status,omitempty"`
+	ExpiresAt          time.Time           `json:"expires_at"`
 }
 
 type MomoOrganizationContract struct {
@@ -194,6 +195,7 @@ func (s *MomoOrganizationService) List(ctx context.Context, userID int64) ([]Mom
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	rows, err := s.db.QueryContext(ctx, `SELECT o.id,o.name,m.role,o.seats,w.slug,w.status,o.expires_at,
  w.fleet_host_id,w.fleet_workspace_domain,w.pilot_admitted AND NOT w.desired_suspended AND NOT w.billing_suspended,
+ w.fleet_failure='capacity' AND w.pilot_admitted AND NOT w.desired_suspended AND o.expires_at>NOW(),
  CASE WHEN m.role IN ('owner','finance') THEN (
     SELECT json_build_object('month',$4::text,'limit_usd',o.monthly_budget_usd::text,'settled_usd',s.settled::text,'held_usd',s.held::text,
       'status',CASE WHEN s.settled+s.held >= o.monthly_budget_usd THEN 'exhausted'
@@ -215,7 +217,7 @@ func (s *MomoOrganizationService) List(ctx context.Context, userID int64) ([]Mom
 		var available bool
 		var overview []byte
 		if err := rows.Scan(&item.ID, &item.Name, &item.Role, &item.Seats, &item.WorkspaceSlug, &item.WorkspaceState, &item.ExpiresAt,
-			&hostID, &workspaceDomain, &available, &overview); err != nil {
+			&hostID, &workspaceDomain, &available, &item.WaitingForCapacity, &overview); err != nil {
 			return nil, err
 		}
 		if len(overview) > 0 {

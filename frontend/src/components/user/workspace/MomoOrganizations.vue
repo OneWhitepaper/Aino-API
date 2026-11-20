@@ -26,6 +26,14 @@ async function load() {
   if (abort.signal.aborted) return
   organizations.value = data.organizations
   invitations.value = data.invitations
+  if (selected.value) {
+    const current = organizations.value.find(org => org.id === selected.value?.id && manages(org))
+    if (!current || current.role !== selected.value.role) {
+      selected.value = undefined
+      members.value = []
+      candidate.value = undefined
+    }
+  }
 }
 
 async function run(action: () => Promise<unknown>) {
@@ -38,6 +46,15 @@ async function run(action: () => Promise<unknown>) {
     const reason = (error as { reason?: string })?.reason
     failure.value = reason === 'MOMO_ORGANIZATION_SEATS' ? 'noSeats' : 'error'
   } finally { busy.value = false }
+}
+
+async function open(org: MomoOrganization) {
+  try { await momoOrganization.open(org.id, abort.signal) } catch (error) {
+    if ((error as { reason?: string })?.reason !== 'MOMO_FLEET_CAPACITY') throw error
+    org.waiting_for_capacity = true
+    return
+  }
+  await load()
 }
 
 async function manage(org: MomoOrganization) {
@@ -67,7 +84,9 @@ async function remove(org: MomoOrganization, member: MomoMember) {
 }
 
 async function download(org: MomoOrganization) {
-  saveAs(await momoOrganization.billing(org.id, month.value, abort.signal), `momo-usage-${month.value}.csv`)
+  const selectedMonth = month.value
+  const file = await momoOrganization.billing(org.id, selectedMonth, abort.signal)
+  if (!abort.signal.aborted) saveAs(file, `momo-usage-${selectedMonth}.csv`)
 }
 
 onMounted(() => {
@@ -94,10 +113,11 @@ onBeforeUnmount(() => { abort.abort(); clearInterval(poll) })
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <a v-if="org.workspace_url" :href="org.workspace_url" class="btn btn-primary btn-sm">{{ t('workspace.momoOpen') }}</a>
-          <button v-else-if="manages(org) && org.workspace_status !== 'suspended'" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="run(async () => { await momoOrganization.open(org.id, abort.signal); await load() })">{{ t('workspace.momoOpen') }}</button>
+          <button v-else-if="manages(org) && org.workspace_status !== 'suspended'" type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="run(() => open(org))">{{ t(org.waiting_for_capacity ? 'workspace.momoCheckStatus' : 'workspace.momoOpen') }}</button>
           <button v-if="manages(org)" type="button" class="btn btn-secondary btn-sm" :disabled="busy" :aria-expanded="selected?.id === org.id" @click="run(() => manage(org))">{{ t(`${ns}.manage`) }}</button>
         </div>
       </div>
+      <p v-if="org.waiting_for_capacity" role="status" class="text-sm">{{ t(`${ns}.waitingForCapacity`) }}</p>
       <div v-if="exportsBilling(org) && org.current_budget" class="space-y-1 text-sm">
         <p>{{ t(`${ns}.monthSummary`, { month: org.current_budget.month, limit: org.current_budget.limit_usd, settled: org.current_budget.settled_usd, held: org.current_budget.held_usd }) }}</p>
         <p v-if="org.current_budget.status !== 'normal'" role="status" class="font-medium text-amber-800 dark:text-amber-300">{{ t(`${ns}.budgetStatus.${org.current_budget.status}`) }}</p>
@@ -106,7 +126,7 @@ onBeforeUnmount(() => { abort.abort(); clearInterval(poll) })
         <label class="text-sm">{{ t(`${ns}.month`) }}<input v-model="month" type="month" required class="input mt-1" /></label>
         <button type="submit" class="btn btn-secondary btn-sm" :disabled="busy">{{ t(`${ns}.export`) }}</button>
       </form>
-      <div v-if="selected?.id === org.id" class="space-y-3 border-t pt-3">
+      <div v-if="manages(org) && selected?.id === org.id" class="space-y-3 border-t pt-3">
         <ul class="space-y-2">
           <li v-for="member in members" :key="member.user_id" class="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span>{{ member.name }} · {{ t(`${ns}.role.${member.role}`) }}</span>

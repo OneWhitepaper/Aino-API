@@ -1,9 +1,11 @@
 package admin
 
 import (
+	"net/http"
 	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -66,4 +68,29 @@ func (h *PaymentHandler) RetireMomoHostingPlan(c *gin.Context) {
 		return
 	}
 	response.Success(c, gin.H{"id": id})
+}
+
+func (h *PaymentHandler) ConfirmMomoHostingRefund(c *gin.Context) {
+	subject, authenticated := middleware.GetAuthSubjectFromContext(c)
+	role, _ := middleware.GetUserRoleFromContext(c)
+	if !authenticated || subject.UserID <= 0 || role != service.RoleAdmin || c.GetString("auth_method") != service.AuditAuthMethodJWT {
+		response.ErrorWithDetails(c, http.StatusForbidden, "sign in with an administrator account to record a refund confirmation", "MOMO_HOSTING_REFUND_ADMIN_REQUIRED", nil)
+		return
+	}
+	id, ok := parseIDParam(c, "id")
+	if !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	var input service.MomoHostingRefundConfirmationInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, "invalid refund confirmation")
+		return
+	}
+	result, err := h.paymentService.ConfirmMomoHostingRefund(c.Request.Context(), id, subject.UserID, input)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
 }

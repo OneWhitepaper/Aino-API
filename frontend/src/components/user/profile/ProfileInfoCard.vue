@@ -43,6 +43,18 @@
                 <p class="truncate text-sm text-gray-600 dark:text-gray-300">
                   {{ primaryEmailDisplay }}
                 </p>
+                <div v-if="accountId" class="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                  <span>{{ t('profile.accountId') }}</span>
+                  <code class="select-text font-semibold text-gray-900 dark:text-white">{{ accountId }}</code>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    :aria-label="t('profile.copyAccountId')"
+                    @click="copyToClipboard(accountId)"
+                  >
+                    {{ t('common.copy') }}
+                  </button>
+                </div>
                 <div
                   v-if="sourceHints.length"
                   class="flex flex-wrap gap-2 text-xs text-gray-500 dark:text-gray-400"
@@ -189,6 +201,7 @@ import Icon from '@/components/icons/Icon.vue'
 import ProfileAvatarCard from '@/components/user/profile/ProfileAvatarCard.vue'
 import ProfileEditForm from '@/components/user/profile/ProfileEditForm.vue'
 import ProfileIdentityBindingsSection from '@/components/user/profile/ProfileIdentityBindingsSection.vue'
+import { useClipboard } from '@/composables/useClipboard'
 import type { User, UserAuthBindingStatus, UserAuthProvider, UserProfileSourceContext } from '@/types'
 
 const props = withDefaults(defineProps<{
@@ -213,6 +226,11 @@ const props = withDefaults(defineProps<{
 })
 
 const { t } = useI18n()
+const { copyToClipboard } = useClipboard()
+const accountId = computed(() => {
+  const id = props.user?.id ?? 0
+  return Number.isSafeInteger(id) && id > 0 ? String(id) : ''
+})
 
 function normalizeBindingStatus(binding: boolean | UserAuthBindingStatus | undefined): boolean | null {
   if (typeof binding === 'boolean') {

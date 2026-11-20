@@ -11,7 +11,8 @@ import type {
   CheckoutInfoResponse,
   CreateOrderRequest,
   CreateOrderResult,
-  PaymentOrder
+  PaymentOrder,
+  MomoHostingInfo
 } from '@/types/payment'
 import type { BasePaginationResponse } from '@/types'
 
@@ -27,6 +28,10 @@ export const paymentAPI = {
   /** Get payment configuration (enabled types, limits, etc.) */
   getConfig() {
     return apiClient.get<PaymentConfig>('/payment/config')
+  },
+
+  getMomoHosting(beforeId = 0) {
+    return apiClient.get<MomoHostingInfo>('/payment/momo-hosting', { params: { before_id: beforeId } })
   },
 
   /** Get available subscription plans */

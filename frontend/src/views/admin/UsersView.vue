@@ -614,6 +614,7 @@
             <div class="flex items-center gap-1">
               <!-- Edit Button -->
               <button
+                v-if="row.role !== 'momo_workspace_payer'"
                 @click="handleEdit(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
               >
@@ -677,7 +678,7 @@
     <Teleport to="body">
       <div
         v-if="activeMenuId !== null && menuPosition"
-        class="action-menu-content fixed z-[9999] w-48 overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-dark-800 dark:ring-white/10"
+        class="action-menu-content fixed z-[9999] max-h-[calc(100dvh-1rem)] w-48 overflow-y-auto rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-dark-800 dark:ring-white/10"
         :style="{ top: menuPosition.top + 'px', left: menuPosition.left + 'px' }"
       >
         <div class="py-1">
@@ -732,6 +733,18 @@
                 {{ t('admin.users.platformQuota.menuItem') }}
               </button>
 
+              <button type="button" class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700" @click="contractAccount = user; closeActionMenu()">
+                <Icon name="users" size="sm" class="text-gray-400" />{{ t('workspace.momoOrganization.adminTitle') }}
+              </button>
+              <button
+                type="button"
+                @click="momoWorkspaceUser = user; closeActionMenu()"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+              >
+                <Icon name="sparkles" size="sm" class="text-gray-400" />
+                {{ t('workspace.momoAdmin.title') }}
+              </button>
+
               <!-- Balance History -->
               <button
                 @click="handleBalanceHistory(user); closeActionMenu()"
@@ -745,7 +758,7 @@
 
               <!-- Delete (not for admin) -->
               <button
-                v-if="user.role !== 'admin'"
+                v-if="user.role === 'user'"
                 @click="handleDelete(user); closeActionMenu()"
                 class="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
               >
@@ -782,6 +795,8 @@
       @close="closePlatformQuotaModal"
       @success="loadUsers"
     />
+    <MomoOrganizationContract v-if="contractAccount" :account="contractAccount" @close="contractAccount = null" @fund="fundWorkspaceAccount" />
+    <UserMomoWorkspaceModal v-if="momoWorkspaceUser" :user="momoWorkspaceUser" @close="momoWorkspaceUser = null" />
     <UserApiKeysModal :show="showApiKeysModal" :user="viewingUser" @close="closeApiKeysModal" />
     <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="loadUsers" />
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
@@ -825,6 +840,8 @@ import UserCreateModal from '@/components/admin/user/UserCreateModal.vue'
 import UserEditModal from '@/components/admin/user/UserEditModal.vue'
 import BulkEditUserModal from '@/components/admin/user/BulkEditUserModal.vue'
 import UserPlatformQuotaModal from '@/components/admin/user/UserPlatformQuotaModal.vue'
+import MomoOrganizationContract from '@/components/admin/user/MomoOrganizationContract.vue'
+import UserMomoWorkspaceModal from '@/components/admin/user/UserMomoWorkspaceModal.vue'
 import UserApiKeysModal from '@/components/admin/user/UserApiKeysModal.vue'
 import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsModal.vue'
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
@@ -1352,6 +1369,17 @@ const editingUser = ref<AdminUser | null>(null)
 const deletingUser = ref<AdminUser | null>(null)
 const viewingUser = ref<AdminUser | null>(null)
 const platformQuotaUser = ref<AdminUser | null>(null)
+const momoWorkspaceUser = ref<AdminUser | null>(null)
+const contractAccount = ref<AdminUser | null>(null)
+async function fundWorkspaceAccount(id: number) {
+  const account = contractAccount.value
+  try {
+    const payer = await adminAPI.users.getById(id)
+    if (contractAccount.value !== account || !account) return
+    contractAccount.value = null
+    handleDeposit(payer)
+  } catch { appStore.showError(t('workspace.momoAdmin.loadFailed')) }
+}
 
 const handlePlatformQuota = (user: AdminUser) => {
   platformQuotaUser.value = user
@@ -1465,7 +1493,7 @@ const openActionMenu = (user: AdminUser, e: MouseEvent) => {
 
     const rect = target.getBoundingClientRect()
     const menuWidth = 200
-    const menuHeight = 240
+    const menuHeight = 320
     const padding = 8
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight
@@ -1497,7 +1525,7 @@ const openActionMenu = (user: AdminUser, e: MouseEvent) => {
       ))
       top = e.clientY
       if (top + menuHeight > viewportHeight - padding) {
-        top = viewportHeight - menuHeight - padding
+        top = Math.max(padding, viewportHeight - menuHeight - padding)
       }
     }
 

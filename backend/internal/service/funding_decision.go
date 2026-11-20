@@ -44,6 +44,7 @@ type FundingDecision struct {
 	ReservedAmount  string
 	dispatchContext context.Context
 	fundingContext  *FundingContext
+	momoBudgetPayer bool
 	AdmissionToken  string
 	Plan            *FundingRequestPlan `json:"plan,omitempty"`
 }
@@ -51,6 +52,10 @@ type FundingDecision struct {
 func (d *FundingDecision) IsShared() bool {
 	return d != nil && (d.Source == TeamFundingSourceBalance || d.Source == TeamFundingSourceSubscription)
 }
+func (d *FundingDecision) RequiresBoundedFunding() bool {
+	return d != nil && (d.IsShared() || d.momoBudgetPayer)
+}
+
 func (d *FundingDecision) HasReservation() bool { return d != nil && d.ReservationID > 0 }
 func (d *FundingDecision) IsSubscription() bool {
 	return d != nil && (d.Source == FundingSourcePersonalSubscription || d.Source == TeamFundingSourceSubscription)
@@ -184,15 +189,30 @@ func (s *APIKeyService) resolveFundingDecisionExcluding(ctx context.Context, key
 		return nil, nil
 	}
 	var f *FundingContext
-	var err error
-	if key.BillingPolicy == BillingPolicyBalanceOnly {
-		f = &FundingContext{Preferences: FundingPreferences{Configured: true, Mode: FundingModePersonalOnly, AllowPersonalBalance: true}}
-	} else if key.Funding != nil && key.Funding.fundingContext != nil {
+	if key.Funding != nil && key.Funding.fundingContext != nil {
 		f = key.Funding.fundingContext
 	} else {
-		f, err = s.teamFunding.GetFundingContext(ctx, key.UserID)
-		if err != nil {
-			return nil, err
+		var momoPayer bool
+		if reader, ok := s.teamFunding.repo.(momoBudgetPayerReader); ok {
+			var err error
+			momoPayer, err = reader.IsMomoBudgetPayer(ctx, key.UserID)
+			if err != nil {
+				return nil, err
+			}
+		} else if IsMomoWorkspaceModelKey(key) {
+			return nil, ErrFundingUnavailable
+		}
+		if momoPayer && (key.BillingPolicy != BillingPolicyBalanceOnly || !IsMomoWorkspaceModelKey(key)) {
+			return nil, ErrFundingUnavailable
+		}
+		if key.BillingPolicy == BillingPolicyBalanceOnly {
+			f = &FundingContext{momoBudgetPayer: momoPayer, Preferences: FundingPreferences{Configured: true, Mode: FundingModePersonalOnly, AllowPersonalBalance: true}}
+		} else {
+			var err error
+			f, err = s.teamFunding.GetFundingContext(ctx, key.UserID)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if f == nil || !f.Preferences.Configured {
@@ -315,6 +335,7 @@ func (s *APIKeyService) resolveFundingDecisionExcluding(ctx context.Context, key
 		}
 		if d != nil {
 			d.fundingContext = f
+			d.momoBudgetPayer = f.momoBudgetPayer
 			return d, nil
 		}
 	}
@@ -423,7 +444,7 @@ func (s *APIKeyService) prepareFundingRequestWithPlan(ctx context.Context, key *
 	copy := *key
 	copy.Funding = base
 	if required == nil {
-		if base.IsShared() {
+		if base.RequiresBoundedFunding() {
 			if parseErr != nil {
 				return nil, nil, nil, parseErr
 			}
@@ -468,7 +489,7 @@ func (s *APIKeyService) prepareFundingRequestWithPlan(ctx context.Context, key *
 		}
 		d.RequestID = operationID
 		d.AdmissionToken = admissionToken
-		if !d.IsShared() && !explicitOutputCap && plan.Kind == FundingRequestText {
+		if !d.RequiresBoundedFunding() && !explicitOutputCap && plan.Kind == FundingRequestText {
 			personal := copy
 			personal.Funding = cloneFundingDecision(d)
 			personal.Funding.RequestID, personal.Funding.AdmissionToken = "", ""
@@ -523,7 +544,7 @@ func (s *APIKeyService) prepareFundingRequestWithPlan(ctx context.Context, key *
 	})
 	guard, _ := guarded.Value(fundingDispatchKey{}).(*fundingDispatchGuard)
 	guard.preparePersonalOAuth = func(releaseCtx context.Context) error {
-		if d.IsShared() {
+		if d.RequiresBoundedFunding() {
 			return ErrTeamFundingCostUnbounded
 		}
 		if d.HasReservation() {
@@ -534,7 +555,7 @@ func (s *APIKeyService) prepareFundingRequestWithPlan(ctx context.Context, key *
 		}
 		return nil
 	}
-	guard.shared = d.IsShared()
+	guard.bounded = d.RequiresBoundedFunding()
 	guard.plan = d.Plan
 	guard.prepareAccount = func(c context.Context, account *Account) error {
 		next := cloneFundingPlan(d.Plan)
@@ -921,12 +942,12 @@ type fundingDispatchGuard struct {
 	plan                 *FundingRequestPlan
 	prepareAccount       func(context.Context, *Account) error
 	dispatchModel        string
-	shared               bool
+	bounded              bool
 }
 
 // Codex OAuth removes output caps. Personal requests may retain their existing
-// unbounded billing only after their undispatched escrow is refunded. Shared
-// sources retain their real provider envelope and are rechecked before sending.
+// unbounded billing only after their undispatched escrow is refunded. Sources
+// that require a reservation use the provider's limits and keep the hold.
 func prepareFundingForOpenAIOAuth(ctx context.Context) error {
 	g, _ := ctx.Value(fundingDispatchKey{}).(*fundingDispatchGuard)
 	if g == nil {
@@ -935,7 +956,7 @@ func prepareFundingForOpenAIOAuth(ctx context.Context) error {
 	if atomic.LoadUint32(&g.count) != 0 {
 		return ErrTeamFundingConflict
 	}
-	if g.shared && g.plan != nil && g.prepareAccount != nil {
+	if g.bounded && g.plan != nil && g.prepareAccount != nil {
 		return nil
 	}
 	if g.preparePersonalOAuth == nil {
@@ -1160,7 +1181,7 @@ func CopyFundingDispatchEnvelope(from, to context.Context) {
 		return
 	}
 	next.maxInputBytes, next.maxOutputTokens, next.maxCompletions = old.maxInputBytes, old.maxOutputTokens, old.maxCompletions
-	next.shared = old.shared
+	next.bounded = old.bounded
 	next.plan = old.plan
 	next.prepareAccount = old.prepareAccount
 	next.preparePersonalOAuth = old.preparePersonalOAuth

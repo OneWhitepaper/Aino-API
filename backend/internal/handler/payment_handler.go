@@ -287,6 +287,10 @@ func (h *PaymentHandler) CreateOrder(c *gin.Context) {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
+	if req.OrderType == payment.OrderTypeMomoHosting && (req.amountPresent || req.AmountDecimal != nil || req.WechatResumeToken != "") {
+		response.BadRequest(c, "hosting checkout accepts a plan version without amount or WeChat resume fields")
+		return
+	}
 	if req.AmountDecimal != nil {
 		amount, err := service.ParsePaymentAmountDecimal(*req.AmountDecimal)
 		if err != nil {

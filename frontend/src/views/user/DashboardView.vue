@@ -9,6 +9,9 @@
         <button class="btn btn-secondary" @click="showGuide = true"><Icon name="book" size="sm" />{{ t('workspace.guide') }}</button>
       </header>
 
+      <MomoWorkspaceEntry />
+      <MomoOrganizations />
+
       <div class="workspace-overview">
         <section class="workspace-connect" aria-labelledby="workspace-start">
           <div>
@@ -96,6 +99,8 @@ import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
 import WorkspaceModels from '@/components/user/workspace/WorkspaceModels.vue'
 import ConnectionGuide from '@/components/user/workspace/ConnectionGuide.vue'
+import MomoWorkspaceEntry from '@/components/user/workspace/MomoWorkspaceEntry.vue'
+import MomoOrganizations from '@/components/user/workspace/MomoOrganizations.vue'
 import { useWorkspaceLinks } from '@/composables/useWorkspaceLinks'
 import { useClipboard } from '@/composables/useClipboard'
 import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'

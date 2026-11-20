@@ -166,6 +166,9 @@ func (s *DesktopDeviceKeyService) MergeDevices(ctx context.Context, userID int64
 		byID[device.DeviceID] = i
 	}
 	for _, key := range keys {
+		if IsMomoWorkspaceModelKey(&key) {
+			continue
+		}
 		state := deviceKeyResponse(&key)
 		lastUsed := key.UpdatedAt
 		if key.LastUsedAt != nil {

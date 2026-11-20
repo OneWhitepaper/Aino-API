@@ -44,6 +44,8 @@ func RegisterAdminRoutes(
 
 		// 用户管理
 		registerUserManagementRoutes(admin, h)
+		registerMomoWorkspaceAdminRoutes(admin, h.MomoWorkspace, panelRateLimiter.Heavy())
+		registerMomoOrganizationAdminRoutes(admin, h.MomoOrganization, panelRateLimiter.Heavy())
 
 		// 分组管理
 		registerGroupRoutes(admin, h)

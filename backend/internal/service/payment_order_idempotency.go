@@ -50,6 +50,11 @@ func PaymentOrderDecimalDetails(o *dbent.PaymentOrder) PaymentOrderDecimalFields
 			fields.ClientOrderID = id.String()
 		}
 	}
+	if o.OrderType == payment.OrderTypeMomoHosting {
+		fields.CreditAmountDecimal = ""
+		fields.CreditCurrency = ""
+		return fields
+	}
 	requested, _ := o.ProviderSnapshot["requested_amount"].(string)
 	if _, err := ParsePaymentAmountDecimal(requested); err == nil {
 		d, _ := decimal.NewFromString(requested)
@@ -76,14 +81,20 @@ func (e *paymentAttemptError) Error() string { return "payment creation attempt 
 func (e *paymentAttemptError) Unwrap() error { return e.cause }
 
 func normalizePaymentIntent(req *CreateOrderRequest) error {
+	if req.OrderType == payment.OrderTypeMomoHosting && (req.Amount != 0 || req.ExpectedQuote != nil || NormalizePaymentSource(req.PaymentSource) == PaymentSourceAinoDesktop || req.PlanID <= 0) {
+		return infraerrors.BadRequest("INVALID_MOMO_HOSTING_ORDER", "choose a MoMo plan version without specifying a payment amount or wallet quote")
+	}
 	if req.ClientOrderID == "" {
+		if req.OrderType == payment.OrderTypeMomoHosting {
+			return infraerrors.BadRequest("CLIENT_ORDER_ID_REQUIRED", "hosting checkout requires a client_order_id")
+		}
 		if NormalizePaymentSource(req.PaymentSource) == PaymentSourceAinoDesktop {
 			return infraerrors.BadRequest("CLIENT_ORDER_ID_REQUIRED", "desktop checkout requires client_order_id")
 		}
 		return nil
 	}
-	if req.OrderType != payment.OrderTypeBalance || (req.PaymentType != payment.TypeAlipay && req.PaymentType != payment.TypeWxpay) {
-		return infraerrors.BadRequest("UNSUPPORTED_RESUMABLE_CHECKOUT", "resumable checkout supports balance Alipay and WeChat orders")
+	if (req.OrderType != payment.OrderTypeBalance && req.OrderType != payment.OrderTypeMomoHosting) || (req.PaymentType != payment.TypeAlipay && req.PaymentType != payment.TypeWxpay) {
+		return infraerrors.BadRequest("UNSUPPORTED_RESUMABLE_CHECKOUT", "resumable checkout supports Alipay and WeChat balance and hosting orders")
 	}
 	if req.OpenID != "" || req.IsWeChatBrowser {
 		return infraerrors.BadRequest("UNSUPPORTED_RESUMABLE_CHECKOUT", "resumable checkout requires scan or browser checkout")
@@ -246,10 +257,14 @@ func (s *PaymentService) invokePersistedClientOrder(ctx context.Context, o *dben
 	if !cfg.Enabled {
 		return infraerrors.Forbidden("PAYMENT_DISABLED", "payment system is disabled")
 	}
-	if cfg.BalanceDisabled {
+	if cfg.BalanceDisabled && req.OrderType == payment.OrderTypeBalance {
 		return infraerrors.Forbidden("BALANCE_PAYMENT_DISABLED", "balance recharge has been disabled")
 	}
-	_, err = s.invokeProvider(ctx, o, req, cfg, req.Amount, payment.FormatAmountForCurrency(o.PayAmount, PaymentOrderCurrency(o)), o.PayAmount, nil, sel)
+	amount := req.Amount
+	if o.OrderType == payment.OrderTypeMomoHosting {
+		amount = o.Amount
+	}
+	_, err = s.invokeProvider(ctx, o, req, cfg, amount, payment.FormatAmountForCurrency(o.PayAmount, PaymentOrderCurrency(o)), o.PayAmount, nil, sel)
 	return err
 }
 
@@ -259,7 +274,7 @@ func (s *PaymentService) clientOrderResponse(ctx context.Context, o *dbent.Payme
 	if err != nil {
 		return nil, err
 	}
-	confirmation := o.Status == OrderStatusPending && !paymentQuoteMatchesOrder(req.ExpectedQuote, o)
+	confirmation := o.OrderType != payment.OrderTypeMomoHosting && o.Status == OrderStatusPending && !paymentQuoteMatchesOrder(req.ExpectedQuote, o)
 	if o.Status == OrderStatusPending && o.ConfirmationRequired != confirmation {
 		// Fulfillment uses updated_at as its lease version. Metadata may only
 		// touch a still-pending order, including when a callback races this read.

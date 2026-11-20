@@ -21,7 +21,7 @@ export type OrderStatus =
 
 export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex'
 
-export type OrderType = 'balance' | 'subscription'
+export type OrderType = 'balance' | 'subscription' | 'momo_hosting'
 
 // ==================== Configuration ====================
 
@@ -135,6 +135,55 @@ export interface PaymentOrder extends PaymentOrderDecimalFields {
 
 // ==================== Plans & Channels ====================
 
+export interface MomoHostingPlanInput {
+  code: string
+  name: string
+  currency: 'CNY'
+  price_minor: number
+  term_days: number
+}
+
+export interface MomoHostingServiceTerms {
+  workspace_count: number
+  cpu_quota_percent: number
+  memory_mib: number
+  data_mib: number
+  export_request_days_after_stop: number
+}
+
+export interface MomoHostingPlan extends MomoHostingPlanInput, MomoHostingServiceTerms {
+  id: number
+  version: number
+  created_at: string
+  retired_at?: string
+}
+
+export interface MomoHostingLedgerEntry extends MomoHostingServiceTerms {
+  id: number
+  order_id: number
+  user_id: number
+  kind: 'purchase' | 'refund'
+  currency: 'CNY'
+  amount_minor: number
+  occurred_at: string
+  plan_code: string
+  plan_version: number
+  plan_name: string
+  term_days: number
+}
+
+export interface MomoHostingInfo {
+  plans: MomoHostingPlan[]
+  entitlement: {
+    state: 'pending_activation' | 'active' | 'expired' | 'revoked'
+    starts_at?: string
+    expires_at?: string
+    pending_days: number
+  } | null
+  ledger: MomoHostingLedgerEntry[]
+  next_before_id: number
+}
+
 export interface SubscriptionPlan {
   id: number
   group_id: number
@@ -232,6 +281,7 @@ export interface CreateOrderResult extends PaymentOrderDecimalFields {
   checkout?: PaymentOrder['checkout']
   confirmation_required?: boolean
   payment_unknown?: boolean
+  status?: OrderStatus
   order_id: number
   amount: number
   pay_url?: string

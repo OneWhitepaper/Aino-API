@@ -118,6 +118,9 @@ func normalizeUserRole(role, fallback string) (string, error) {
 }
 
 func (s *adminServiceImpl) CreateUser(ctx context.Context, input *CreateUserInput) (*User, error) {
+	if isMomoWorkspacePayerEmail(input.Email) {
+		return nil, ErrEmailReserved
+	}
 	balance := 0.0
 	if input.Balance != nil {
 		balance = *input.Balance
@@ -207,6 +210,13 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 	user, err := s.userRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+
+	if user.IsWorkspacePayer() && (input.Email != "" || input.Password != "" || input.Role != "") {
+		return nil, ErrMomoOrganizationDenied
+	}
+	if isMomoWorkspacePayerEmail(input.Email) {
+		return nil, ErrEmailReserved
 	}
 
 	// Protect admin users: cannot disable admin accounts
@@ -361,6 +371,9 @@ func (s *adminServiceImpl) DeleteUser(ctx context.Context, id int64) error {
 	user, err := s.userRepo.GetByID(ctx, id)
 	if err != nil {
 		return err
+	}
+	if user.IsWorkspacePayer() {
+		return ErrMomoOrganizationDenied
 	}
 	if user.Role == "admin" {
 		return infraerrors.BadRequest("ADMIN_DELETE_FORBIDDEN", "cannot delete admin user; change the role to user first")

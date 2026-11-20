@@ -914,6 +914,12 @@ func ProvideAsyncFundingRecoveryService(funding *TeamFundingService, keys *APIKe
 
 // ProviderSet is the Wire provider set for all services
 var ProviderSet = wire.NewSet(
+	NewMomoFleetClient,
+	NewMomoWorkspaceService,
+	ProvideMomoWorkspaceReconciler,
+	NewMomoSessionService,
+	NewMomoOrganizationService,
+	NewMomoWorkspaceModelCredentials,
 	ProvideAsyncFundingRecoveryService,
 	NewTeamFundingService,
 	NewIQRadarService,
@@ -1158,4 +1164,10 @@ func ProvideClaudeResetCreditService(accounts AccountRepository, tokens *ClaudeT
 	s := NewClaudeResetCreditService(accounts, tokens, proxies, settings)
 	s.ConfigureRedemption(idem, locks)
 	return s
+}
+
+func ProvideMomoWorkspaceReconciler(workspaces *MomoWorkspaceService) *MomoWorkspaceReconciler {
+	job := NewMomoWorkspaceReconciler(workspaces)
+	job.Start()
+	return job
 }

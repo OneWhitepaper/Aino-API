@@ -574,8 +574,8 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 		logger.LegacyPrintf("service.auth", "[Auth] Database error during login: %v", err)
 		return "", nil, ErrServiceUnavailable
 	}
-	if IsPhonePlaceholderEmail(user.Email) {
-		// Phone-only accounts have no password credential or email identity.
+	if user.IsWorkspacePayer() || IsPhonePlaceholderEmail(user.Email) {
+		// Phone placeholders and workspace wallets have no password sign-in.
 		return "", nil, ErrInvalidCredentials
 	}
 
@@ -611,6 +611,9 @@ func (s *AuthService) LoginOrRegisterOAuth(ctx context.Context, email, username 
 	}
 	if _, err := mail.ParseAddress(email); err != nil {
 		return "", nil, infraerrors.BadRequest("INVALID_EMAIL", "invalid email")
+	}
+	if isMomoWorkspacePayerEmail(email) {
+		return "", nil, ErrEmailReserved
 	}
 
 	username = strings.TrimSpace(username)
@@ -739,6 +742,9 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 	}
 	if _, err := mail.ParseAddress(email); err != nil {
 		return nil, nil, infraerrors.BadRequest("INVALID_EMAIL", "invalid email")
+	}
+	if isMomoWorkspacePayerEmail(email) {
+		return nil, nil, ErrEmailReserved
 	}
 
 	username = strings.TrimSpace(username)
@@ -1449,7 +1455,7 @@ func randomHexString(byteLength int) (string, error) {
 
 func isReservedEmail(email string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(email))
-	return IsPhonePlaceholderEmail(normalized) ||
+	return IsPhonePlaceholderEmail(normalized) || isMomoWorkspacePayerEmail(normalized) ||
 		strings.HasSuffix(normalized, LinuxDoConnectSyntheticEmailDomain) ||
 		strings.HasSuffix(normalized, OIDCConnectSyntheticEmailDomain) ||
 		strings.HasSuffix(normalized, WeChatConnectSyntheticEmailDomain) ||
@@ -1469,6 +1475,9 @@ func (s *AuthService) GenerateToken(ctx context.Context, user *User) (string, er
 
 // generateAccessToken 生成带会话 ID 与绑定指纹的 access token。
 func (s *AuthService) generateAccessToken(user *User, sessionID, bindingHash string, authTime time.Time) (string, error) {
+	if user.IsWorkspacePayer() {
+		return "", ErrInvalidCredentials
+	}
 	now := time.Now()
 	var expiresAt time.Time
 	if s.cfg.JWT.AccessTokenExpireMinutes > 0 {
@@ -1604,7 +1613,7 @@ func (s *AuthService) preparePasswordReset(ctx context.Context, email, frontendB
 		logger.LegacyPrintf("service.auth", "[Auth] Database error checking email for password reset: %v", err)
 		return "", "", false
 	}
-	if IsPhonePlaceholderEmail(user.Email) {
+	if user.IsWorkspacePayer() || IsPhonePlaceholderEmail(user.Email) {
 		return "", "", false
 	}
 
@@ -1704,6 +1713,10 @@ func (s *AuthService) ResetPassword(ctx context.Context, email, token, newPasswo
 	// Check if user is active
 	if !user.IsActive() {
 		return ErrUserNotActive
+	}
+
+	if user.IsWorkspacePayer() {
+		return ErrInvalidResetToken
 	}
 
 	// Hash new password

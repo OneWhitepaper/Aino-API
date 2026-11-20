@@ -24,6 +24,7 @@ const showError = vi.hoisted(() => vi.fn())
 const showInfo = vi.hoisted(() => vi.fn())
 const showWarning = vi.hoisted(() => vi.fn())
 const getCheckoutInfo = vi.hoisted(() => vi.fn())
+const getMomoHosting = vi.hoisted(() => vi.fn().mockResolvedValue({ data: { plans: [], entitlement: null, ledger: [], next_before_id: 0 } }))
 const bridgeInvoke = vi.hoisted(() => vi.fn())
 const translate = vi.hoisted(() => vi.fn((key: string) => key))
 // Public settings live in a reactive holder so tests can flip feature flags after mount
@@ -58,6 +59,7 @@ vi.mock('vue-i18n', async () => {
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     user: {
+      id: 1,
       username: 'demo-user',
       balance: 0,
     },
@@ -99,6 +101,7 @@ vi.mock('@/stores', async () => {
 vi.mock('@/api/payment', () => ({
   paymentAPI: {
     getCheckoutInfo,
+    getMomoHosting,
   },
 }))
 
@@ -945,6 +948,72 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.text()).not.toContain('payment.billingUnavailable')
     expect(wrapper.text()).not.toContain('payment.rechargeAccount')
     expect(wrapper.findAllComponents(SubscriptionPlanCard).length).toBeGreaterThan(0)
+    wrapper.unmount()
+  })
+})
+
+
+describe('MoMo hosting checkout', () => {
+  it('retries the same hosting purchase without supplying an editable charge amount', async () => {
+    routeState.path = '/purchase'
+    routeState.query = { tab: 'hosting' }
+    window.sessionStorage.clear()
+    window.localStorage.clear()
+    createOrder.mockReset().mockResolvedValue({ order_id: 23, status: 'PENDING', payment_unknown: true })
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    getMomoHosting.mockResolvedValueOnce({ data: {
+      plans: [{
+        id: 7, code: 'pilot', name: 'MoMo Pilot', version: 2, currency: 'CNY', price_minor: 1299, term_days: 30,
+        workspace_count: 1, cpu_quota_percent: 100, memory_mib: 1024, data_mib: 4096, export_request_days_after_stop: 30,
+        created_at: '2026-11-20T00:00:00Z',
+      }],
+      entitlement: null, ledger: [], next_before_id: 0,
+    } })
+    const wrapper = shallowMount(PaymentView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false } },
+    })
+    await flushPromises()
+    const plan = wrapper.findAll('button').find(button => button.text().includes('MoMo Pilot'))
+    expect(plan?.text()).toContain('payment.hosting.manualExportWindow')
+    const purchase = wrapper.findAll('button').find(button => button.text().includes('payment.hosting.purchase'))
+    expect(purchase).toBeDefined()
+    await purchase!.trigger('click')
+    await flushPromises()
+    const retry = wrapper.findAll('button').find(button => button.text().includes('payment.hosting.retry'))
+    expect(retry).toBeDefined()
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(createOrder).toHaveBeenCalledTimes(2)
+    const firstRequest = createOrder.mock.calls[0][0]
+    expect(firstRequest).toMatchObject({ order_type: 'momo_hosting', plan_id: 7, client_order_id: expect.any(String) })
+    expect(firstRequest).not.toHaveProperty('amount')
+    expect(createOrder.mock.calls[1][0]).toEqual(firstRequest)
+    wrapper.unmount()
+    window.sessionStorage.clear()
+    routeState.query = {}
+  })
+
+  it('checks the original order after reload when its plan and payment method are unavailable', async () => {
+    const intent = { userID: 1, planID: 7, method: 'alipay', id: 'a95d33f7-f3c4-4efc-ab06-7b75326027b4' }
+    window.localStorage.clear()
+    window.sessionStorage.setItem('payment.hosting.checkout', JSON.stringify(intent))
+    createOrder.mockReset().mockResolvedValue({ order_id: 23, status: 'COMPLETED' })
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: {} }))
+    getMomoHosting.mockResolvedValueOnce({ data: { plans: [], entitlement: null, ledger: [], next_before_id: 0 } })
+    const wrapper = shallowMount(PaymentView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false } },
+    })
+    await flushPromises()
+    const retry = wrapper.findAll('button').find(button => button.text().includes('payment.hosting.retry'))
+    expect(retry).toBeDefined()
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
+      order_type: 'momo_hosting', plan_id: intent.planID, payment_type: intent.method, client_order_id: intent.id,
+    }))
+    expect(routerPush).toHaveBeenLastCalledWith({ path: '/payment/result', query: { order_id: '23' } })
+    expect(window.sessionStorage.getItem('payment.hosting.checkout')).toBeNull()
     wrapper.unmount()
   })
 })

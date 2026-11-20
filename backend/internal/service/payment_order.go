@@ -48,7 +48,13 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if !cfg.Enabled {
 		return nil, infraerrors.Forbidden("PAYMENT_DISABLED", "payment system is disabled")
 	}
-	plan, err := s.validateOrderInput(ctx, req, cfg)
+	var plan *dbent.SubscriptionPlan
+	var hosting *MomoHostingPlan
+	if req.OrderType == payment.OrderTypeMomoHosting {
+		hosting, err = s.validateMomoHostingOrder(ctx, req)
+	} else {
+		plan, err = s.validateOrderInput(ctx, req, cfg)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +79,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return nil, err
 		}
 	}
-	amounts, err := resolvePaymentOrderAmounts(req, cfg, plan, methodCurrency)
+	amounts, err := resolveCheckoutAmounts(req, cfg, plan, hosting, methodCurrency)
 	if err != nil {
 		return nil, err
 	}
@@ -92,12 +98,15 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		selectedCurrency = paymentProviderConfigCurrency(sel.ProviderKey, sel.Config)
 	}
 	if selectedCurrency != methodCurrency {
-		amounts, err = resolvePaymentOrderAmounts(req, cfg, plan, selectedCurrency)
+		amounts, err = resolveCheckoutAmounts(req, cfg, plan, hosting, selectedCurrency)
 		if err != nil {
 			return nil, err
 		}
 		payAmountStr, payAmount = amounts.payText, amounts.pay
 		orderAmount, limitAmount, bonusAmount = amounts.credit, amounts.limit, amounts.bonus
+	}
+	if hosting != nil {
+		feeRate = 0
 	}
 	if err := validateSelectedCreateOrderAmountCurrency(payAmountStr, sel); err != nil {
 		return nil, err
@@ -109,7 +118,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if oauthResp != nil {
 		return oauthResp, nil
 	}
-	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
+	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel, hosting)
 	if err != nil {
 		if req.ClientOrderID != "" {
 			stored, lookupErr := s.findClientOrder(ctx, req)
@@ -175,7 +184,7 @@ func (s *PaymentService) validateSubOrder(ctx context.Context, req CreateOrderRe
 	return plan, nil
 }
 
-func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderRequest, user *User, plan *dbent.SubscriptionPlan, cfg *PaymentConfig, orderAmount, limitAmount, feeRate, payAmount, bonusAmount float64, sel *payment.InstanceSelection) (*dbent.PaymentOrder, error) {
+func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderRequest, user *User, plan *dbent.SubscriptionPlan, cfg *PaymentConfig, orderAmount, limitAmount, feeRate, payAmount, bonusAmount float64, sel *payment.InstanceSelection, hostingPlans ...*MomoHostingPlan) (*dbent.PaymentOrder, error) {
 	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin transaction: %w", err)
@@ -226,7 +235,7 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		SetClientIP(req.ClientIP).
 		SetSrcHost(req.SrcHost)
 	if req.ClientOrderID != "" {
-		b.SetClientOrderID(req.ClientOrderID).SetRequestHash(req.requestHash).SetCreationState("ready").SetConfirmationRequired(true)
+		b.SetClientOrderID(req.ClientOrderID).SetRequestHash(req.requestHash).SetCreationState("ready").SetConfirmationRequired(req.OrderType != payment.OrderTypeMomoHosting)
 	}
 	if req.SrcURL != "" {
 		b.SetSrcURL(req.SrcURL)
@@ -247,10 +256,19 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	if err != nil {
 		return nil, fmt.Errorf("create order: %w", err)
 	}
-	code := fmt.Sprintf("PAY-%d-%d", order.ID, time.Now().UnixNano()%100000)
-	order, err = tx.PaymentOrder.UpdateOneID(order.ID).SetRechargeCode(code).Save(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("set recharge code: %w", err)
+	if req.OrderType == payment.OrderTypeMomoHosting {
+		if len(hostingPlans) != 1 || hostingPlans[0] == nil {
+			return nil, errors.New("hosting order requires a plan snapshot")
+		}
+		if err := insertMomoHostingOrderSnapshot(ctx, tx, user.ID, order.ID, hostingPlans[0]); err != nil {
+			return nil, err
+		}
+	} else {
+		code := fmt.Sprintf("PAY-%d-%d", order.ID, time.Now().UnixNano()%100000)
+		order, err = tx.PaymentOrder.UpdateOneID(order.ID).SetRechargeCode(code).Save(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("set recharge code: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit order transaction: %w", err)
@@ -455,6 +473,13 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 			WithMetadata(map[string]string{"provider": sel.ProviderKey, "instance_id": sel.InstanceID})
 	}
 	subject := s.buildPaymentSubject(plan, limitAmount, cfg, sel)
+	if order.OrderType == payment.OrderTypeMomoHosting {
+		name, err := momoHostingOrderName(ctx, s.entClient, order.ID)
+		if err != nil {
+			return nil, err
+		}
+		subject = applyPaymentProductNameAffix(name, cfg)
+	}
 	outTradeNo := order.OutTradeNo
 	canonicalReturnURL, err := CanonicalizeReturnURL(req.ReturnURL, req.SrcHost, req.SrcURL)
 	if err != nil {

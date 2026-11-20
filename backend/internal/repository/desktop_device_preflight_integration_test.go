@@ -24,6 +24,7 @@ import (
 var devicePreflightNativeOnly = flag.Bool("aino-native-only", false, "Keep the isolated API fixture for native consumers without repeating preflight load/fault probes")
 var devicePreflightServerBinary = flag.String("aino-preflight-server", filepath.Join(os.TempDir(), "aino-device-key-preflight-server"), "Absolute path to the isolated preflight server binary")
 var devicePreflightArtifactRoot = flag.String("aino-native-artifact-root", "", "Explicit isolated native generated-image directory for fixture pixel verification")
+var devicePreflightMomoWorkspace = flag.Bool("aino-momo-workspace", false, "Enable isolated MoMo workspace provisioning and session binding for the consumer")
 
 func TestDevicePreflightAPI(t *testing.T) {
 	dir := os.Getenv("AINO_DEVICE_PREFLIGHT_DIR")
@@ -41,6 +42,9 @@ func TestDevicePreflightAPI(t *testing.T) {
 	f := newDevicePreflight(t, dir)
 	f.startServers(t)
 	manifest := map[string]any{"origin": f.origins[0], "origins": f.origins, "nonce": f.nonce, "email": f.email, "password": f.password, "user_id": f.userID, "run_id": f.r.runID, "fixture_path": f.protocol.path, "fixture_content": f.protocol.content, "text_model_id": "fixture-tool-model", "image_model_id": nativeImageCatalogID, "text_subscription_model_id": "fixture-text-subscription", "image_subscription_model_id": "fixture-image-subscription", "image_trigger": "fixture-image-generate", "edit_trigger": "fixture-image-edit", "instance_configs": []string{filepath.Join(dir, "instance-1", "config.yaml"), filepath.Join(dir, "instance-2", "config.yaml")}}
+	if f.fleetOrigin != "" {
+		manifest["fleet_origin"] = f.fleetOrigin
+	}
 	blob, err := json.MarshalIndent(manifest, "", "  ")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), blob, 0600))

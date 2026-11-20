@@ -5,7 +5,7 @@
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
       <template v-else>
-        <div v-if="paymentPhase === 'select' && !selectedPlan && tabs.length > 0" class="recharge-intro">
+        <div v-if="paymentPhase === 'select' && activeTab !== 'hosting' && !selectedPlan && tabs.length > 0" class="recharge-intro">
           <div>
             <p class="recharge-eyebrow">{{ t('payment.recharge.eyebrow') }}</p>
             <h2>{{ t('payment.recharge.title') }}</h2>
@@ -243,6 +243,51 @@
               </div>
             </template>
           </template>
+          <section v-else-if="activeTab === 'hosting'" class="card space-y-5 p-5">
+            <div>
+              <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('payment.hosting.title') }}</h3>
+              <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.hosting.description') }}</p>
+              <p v-if="hosting?.entitlement" class="mt-2 text-sm text-gray-700 dark:text-gray-200" role="status">
+                {{ t('payment.hosting.states.' + hosting.entitlement.state) }}
+                <span v-if="hosting.entitlement.state === 'active' && hosting.entitlement.expires_at">· {{ t('payment.hosting.until', { date: new Date(hosting.entitlement.expires_at).toLocaleDateString(localeCode) }) }}</span>
+                <span v-if="hosting.entitlement.state === 'pending_activation'">· {{ t('payment.hosting.days', { days: hosting.entitlement.pending_days }) }}</span>
+                <RouterLink v-if="hosting.entitlement.state === 'pending_activation' || hosting.entitlement.state === 'active'" to="/dashboard" class="ml-2 text-primary-600 underline dark:text-primary-400">{{ t('payment.hosting.openDashboard') }}</RouterLink>
+              </p>
+            </div>
+            <div v-if="hosting?.plans.length" class="grid gap-3 sm:grid-cols-2">
+              <button v-for="plan in hosting.plans" :key="plan.id" type="button" :aria-pressed="hostingPlanId === plan.id" :disabled="!!pendingHostingIntent || submitting" class="space-y-1 rounded-lg border p-4 text-left" :class="hostingPlanId === plan.id ? 'border-primary-500' : 'border-gray-200 dark:border-dark-600'" @click="hostingPlanId = plan.id">
+                <span class="block font-semibold text-gray-900 dark:text-white">{{ plan.name }}</span>
+                <span class="block text-sm text-gray-600 dark:text-gray-300">{{ formatPaymentAmount(plan.price_minor / 100, plan.currency, localeCode) }} · {{ t('payment.hosting.days', { days: plan.term_days }) }}</span>
+                <span class="block text-sm text-gray-600 dark:text-gray-300">{{ hostingResources(plan) }}</span>
+                <span class="block text-sm text-gray-600 dark:text-gray-300">{{ t('payment.hosting.manualExportWindow', { days: plan.export_request_days_after_stop }) }}</span>
+              </button>
+            </div>
+            <button v-if="pendingHostingIntent" type="button" class="btn btn-primary" :disabled="submitting" @click="submitHostingPlan">
+              {{ t('payment.hosting.retry') }}
+            </button>
+            <template v-else-if="selectedHostingPlan">
+              <PaymentMethodSelector :methods="hostingMethodOptions" :selected="checkoutHostingMethod || ''" @select="hostingPaymentMethod = $event" />
+              <p v-if="!checkoutHostingMethod" class="text-sm text-gray-600 dark:text-gray-300">{{ t('payment.hosting.noMethod') }}</p>
+              <button type="button" class="btn btn-primary" :disabled="!checkoutHostingMethod || submitting" @click="submitHostingPlan">
+                {{ t(hosting?.entitlement?.state === 'active' ? 'payment.hosting.renew' : 'payment.hosting.purchase') }}
+              </button>
+            </template>
+            <section v-if="hosting?.ledger.length" class="space-y-2 border-t border-gray-200 pt-4 dark:border-dark-600">
+              <h4 class="font-semibold text-gray-900 dark:text-white">{{ t('payment.hosting.history') }}</h4>
+              <ul class="divide-y divide-gray-200 dark:divide-dark-600">
+                <li v-for="entry in hosting.ledger" :key="entry.id" class="flex flex-wrap justify-between gap-2 py-2 text-sm text-gray-700 dark:text-gray-200">
+                  <span>
+                    #{{ entry.order_id }} · {{ entry.plan_name }} · {{ t('payment.hosting.' + entry.kind + 'Entry') }}
+                    <span v-if="entry.kind === 'purchase'" class="block text-gray-600 dark:text-gray-300">
+                      {{ hostingResources(entry) }} · {{ t('payment.hosting.manualExportWindow', { days: entry.export_request_days_after_stop }) }}
+                    </span>
+                  </span>
+                  <span>{{ formatPaymentAmount(entry.amount_minor / 100, entry.currency, localeCode) }} · {{ new Date(entry.occurred_at).toLocaleDateString(localeCode) }}</span>
+                </li>
+              </ul>
+              <button v-if="hosting.next_before_id" type="button" class="btn btn-secondary" :disabled="hostingLoading" @click="loadHosting(hosting.next_before_id)">{{ t('payment.hosting.more') }}</button>
+            </section>
+          </section>
         </div>
         <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan" class="card p-4">
           <div class="flex flex-col items-center gap-3">
@@ -298,7 +343,7 @@ import { paymentAPI } from '@/api/payment'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel, type PeakRateFields } from '@/utils/peak-rate'
-import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, OrderType } from '@/types/payment'
+import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, OrderType, MomoHostingInfo, MomoHostingServiceTerms } from '@/types/payment'
 import { formatRechargeBonusNumber, normalizeRechargeBonusMode, normalizeRechargeBonusTiers, quoteRechargeBonus } from '@/utils/rechargeBonus'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import '@/styles/payment.css'
@@ -355,12 +400,35 @@ const loading = ref(true)
 const submitting = ref(false)
 const errorMessage = ref('')
 const errorHintMessage = ref('')
-const activeTab = ref<'recharge' | 'subscription'>('recharge')
+const activeTab = ref<'recharge' | 'subscription' | 'hosting'>('recharge')
 const checkoutTabsId = useId()
 const amount = ref<number | null>(null)
 const selectedMethod = ref('')
 const selectedPlan = ref<SubscriptionPlan | null>(null)
 const previewImage = ref('')
+const hosting = ref<MomoHostingInfo | null>(null)
+const hostingLoading = ref(false)
+const hostingPlanId = ref(0)
+const hostingPaymentMethod = ref('')
+const hostingCheckoutStorageKey = 'payment.hosting.checkout'
+const selectedHostingPlan = computed(() => hosting.value?.plans.find(plan => plan.id === hostingPlanId.value))
+
+function hostingResources(terms: MomoHostingServiceTerms): string {
+  const number = new Intl.NumberFormat(localeCode.value)
+  const capacity = (mib: number) => mib % 1024 === 0 ? `${number.format(mib / 1024)} GiB` : `${number.format(mib)} MiB`
+  return [
+    t('payment.hosting.resources', { workspaces: terms.workspace_count }, terms.workspace_count),
+    t('payment.hosting.resourceLimits', {
+      cpu: number.format(terms.cpu_quota_percent),
+      memory: capacity(terms.memory_mib),
+      data: capacity(terms.data_mib),
+    }),
+  ].join(' · ')
+}
+
+type HostingCheckoutIntent = { userID: number; planID: number; method: string; id: string }
+const hostingIntent = ref<HostingCheckoutIntent>()
+const pendingHostingIntent = computed(() => hostingIntent.value?.userID === user.value?.id ? hostingIntent.value : undefined)
 
 const paymentPhase = ref<'select' | 'paying'>('select')
 
@@ -370,6 +438,7 @@ interface CreateOrderOptions {
   paymentType?: string
   isResume?: boolean
   mobileQrFallbackAttempted?: boolean
+  clientOrderId?: string
 }
 
 interface WeixinJSBridgeLike {
@@ -512,7 +581,9 @@ function buildWechatOAuthAuthorizeUrl(
 
 function onPaymentDone() {
   const wasSubscription = paymentState.value.orderType === 'subscription'
+  const wasHosting = paymentState.value.orderType === 'momo_hosting'
   resetPayment()
+  if (wasHosting) void loadHosting()
   selectedPlan.value = null
   if (wasSubscription) {
     subscriptionStore.fetchActiveSubscriptions(true).catch(() => {})
@@ -531,6 +602,7 @@ async function onPaymentSuccess() {
 
 function onPaymentSettled() {
   removeRecoverySnapshot()
+  if (paymentState.value.orderType === 'momo_hosting') clearHostingIntent()
 }
 
 // All checkout data from single API call
@@ -556,9 +628,10 @@ const renderedBonusNotice = computed(() => {
 const subscriptionEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 
 const tabs = computed(() => {
-  const result: { key: 'recharge' | 'subscription'; label: string }[] = []
+  const result: { key: 'recharge' | 'subscription' | 'hosting'; label: string }[] = []
   if (!checkout.value.balance_disabled) result.push({ key: 'recharge', label: t('payment.tabTopUp') })
   if (subscriptionEnabled.value) result.push({ key: 'subscription', label: t('payment.tabSubscribe') })
+  if (pendingHostingIntent.value || hosting.value?.plans.length || hosting.value?.entitlement) result.push({ key: 'hosting', label: t('payment.hosting.title') })
   return result
 })
 
@@ -608,6 +681,76 @@ const planGridClass = computed(() => {
 })
 
 // Check if an amount fits a method's [min, max]. 0 = no limit.
+const hostingMethodOptions = computed<PaymentMethodOption[]>(() => {
+  const plan = selectedHostingPlan.value
+  if (!plan || (typeof window !== 'undefined' && /MicroMessenger/i.test(window.navigator.userAgent))) return []
+  return Object.entries(visibleMethods.value)
+    .filter(([type, limit]) => (type === 'alipay' || type === 'wxpay') && normalizePaymentCurrency(limit.currency) === plan.currency)
+    .map(([type, limit]) => ({
+      type,
+      display_name: limit.display_name,
+      fee_rate: 0,
+      available: limit.available !== false && amountFitsMethod(plan.price_minor / 100, type),
+    }))
+})
+const checkoutHostingMethod = computed(() => hostingMethodOptions.value.find(method => method.type === hostingPaymentMethod.value && method.available)?.type
+  ?? hostingMethodOptions.value.find(method => method.available)?.type)
+
+async function loadHosting(beforeId = 0) {
+  hostingLoading.value = true
+  try {
+    const { data } = await paymentAPI.getMomoHosting(beforeId)
+    if (beforeId && hosting.value) data.ledger = [...hosting.value.ledger, ...data.ledger]
+    hosting.value = data
+    if (!selectedHostingPlan.value) hostingPlanId.value = data.plans[0]?.id ?? 0
+  } catch {
+    if (beforeId) appStore.showError(t('common.error'))
+  } finally {
+    hostingLoading.value = false
+  }
+}
+
+function restoreHostingIntent() {
+  try {
+    const intent = JSON.parse(window.sessionStorage.getItem(hostingCheckoutStorageKey) || 'null') as HostingCheckoutIntent | null
+    if (intent && intent.userID === user.value?.id && typeof intent.id === 'string' && Number.isSafeInteger(intent.planID) && intent.planID > 0 && (intent.method === 'alipay' || intent.method === 'wxpay')) {
+      hostingIntent.value = intent
+      hostingPlanId.value = intent.planID
+      hostingPaymentMethod.value = intent.method
+      activeTab.value = 'hosting'
+    }
+  } catch {
+    // Browser storage can be unavailable for users who block persistence.
+  }
+}
+
+async function submitHostingPlan() {
+  if (submitting.value) return
+  const pending = pendingHostingIntent.value
+  if (pending) {
+    await createOrder(0, 'momo_hosting', pending.planID, { paymentType: pending.method, clientOrderId: pending.id })
+    return
+  }
+  const plan = selectedHostingPlan.value
+  const userID = user.value?.id
+  const method = checkoutHostingMethod.value
+  if (!plan || !method || !userID) return
+  const intent = { userID, planID: plan.id, method, id: window.crypto.randomUUID() }
+  hostingIntent.value = intent
+  try {
+    window.sessionStorage.setItem(hostingCheckoutStorageKey, JSON.stringify(intent))
+  } catch {
+    // The current page still retains the same request identifier across retries.
+  }
+  await createOrder(0, 'momo_hosting', plan.id, { paymentType: method, clientOrderId: intent.id })
+}
+
+function clearHostingIntent() {
+  hostingIntent.value = undefined
+  hostingPlanId.value = selectedHostingPlan.value?.id ?? hosting.value?.plans[0]?.id ?? 0
+  try { window.sessionStorage.removeItem(hostingCheckoutStorageKey) } catch { /* Browser storage may be disabled. */ }
+}
+
 function amountFitsMethod(amt: number, methodType: string): boolean {
   if (amt <= 0) return true
   const ml = visibleMethods.value[methodType]
@@ -865,6 +1008,7 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       paymentType: requestType,
       orderType,
       planId,
+      clientOrderId: options.clientOrderId,
       origin: typeof window !== 'undefined' ? window.location.origin : '',
       isMobile: isMobileDevice(),
       isWechatBrowser: typeof window !== 'undefined' && /MicroMessenger/i.test(window.navigator.userAgent),
@@ -879,6 +1023,17 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
 
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
+    if (orderType === 'momo_hosting') {
+      if (result.payment_unknown) {
+        appStore.showInfo(t('payment.hosting.checkoutUnknown'))
+        return
+      }
+      if (result.status && result.status !== 'PENDING') {
+        clearHostingIntent()
+        await router.push({ path: '/payment/result', query: { order_id: String(result.order_id) } })
+        return
+      }
+    }
     const openWindow = (url: string) => {
       const win = window.open(url, 'paymentPopup', getPaymentPopupFeatures())
       if (!win || win.closed) {
@@ -934,7 +1089,8 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
 
     if (decision.kind === 'unhandled') {
-      applyScenarioError({ reason: 'UNHANDLED_PAYMENT_SCENARIO' }, visibleMethod)
+      if (orderType === 'momo_hosting') appStore.showInfo(t('payment.hosting.checkoutUnknown'))
+      else applyScenarioError({ reason: 'UNHANDLED_PAYMENT_SCENARIO' }, visibleMethod)
       return
     }
 
@@ -1005,6 +1161,10 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
   } catch (err: unknown) {
     const apiErr = err as Record<string, unknown>
+    if (orderType === 'momo_hosting' && (apiErr.reason === 'MOMO_HOSTING_PLAN_NOT_AVAILABLE' || apiErr.reason === 'MOMO_WORKSPACE_ACCESS_DENIED')) {
+      clearHostingIntent()
+      void loadHosting()
+    }
     if (apiErr.reason === 'TOO_MANY_PENDING') {
       const metadata = apiErr.metadata as Record<string, unknown> | undefined
       errorMessage.value = t('payment.errors.tooManyPending', { max: metadata?.max || '' })
@@ -1081,7 +1241,7 @@ function shouldFallbackToDesktopQr(err: unknown, paymentMethod: string, attempte
 }
 
 async function attemptMobileQrFallback(err: unknown, context: MobileQrFallbackContext): Promise<boolean> {
-  if (!shouldFallbackToDesktopQr(err, context.paymentType, context.attempted)) {
+  if (context.orderType === 'momo_hosting' || !shouldFallbackToDesktopQr(err, context.paymentType, context.attempted)) {
     return false
   }
 
@@ -1186,8 +1346,10 @@ async function resumeWechatPaymentFromQuery() {
 
 onMounted(async () => {
   try {
-    const res = await paymentAPI.getCheckoutInfo()
+    const [res] = await Promise.all([paymentAPI.getCheckoutInfo(), loadHosting()])
     checkout.value = res.data
+    restoreHostingIntent()
+    if (route.query.tab === 'hosting' && tabs.value.some(tab => tab.key === 'hosting')) activeTab.value = 'hosting'
     if (enabledMethods.value.length) {
       const order: readonly string[] = METHOD_ORDER
       const sorted = [...enabledMethods.value].sort((a, b) => {

@@ -9,7 +9,10 @@ import type {
   PaymentOrder,
   PaymentChannel,
   SubscriptionPlan,
-  ProviderInstance
+  ProviderInstance,
+  MomoHostingInfo,
+  MomoHostingPlan,
+  MomoHostingPlanInput
 } from '@/types/payment'
 import type { BasePaginationResponse } from '@/types'
 
@@ -55,6 +58,7 @@ export interface UpdatePaymentConfigRequest {
 
 export interface RefundResult {
   success: boolean
+  pending?: boolean
   warning?: string
   require_force?: boolean
   balance_deducted?: number
@@ -62,6 +66,18 @@ export interface RefundResult {
 }
 
 export const adminPaymentAPI = {
+  getMomoHosting(params?: { user_id?: number; before_id?: number }) {
+    return apiClient.get<MomoHostingInfo>('/admin/payment/momo-hosting', { params })
+  },
+
+  publishMomoHostingPlan(data: MomoHostingPlanInput) {
+    return apiClient.post<MomoHostingPlan>('/admin/payment/momo-hosting/plans', data)
+  },
+
+  retireMomoHostingPlan(id: number) {
+    return apiClient.delete(`/admin/payment/momo-hosting/plans/${id}`)
+  },
+
   // ==================== Config ====================
 
   /** Get payment configuration (admin view) */

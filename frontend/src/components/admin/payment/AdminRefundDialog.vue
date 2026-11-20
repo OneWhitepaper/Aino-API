@@ -34,7 +34,7 @@
           <span class="font-mono text-gray-900 dark:text-white">#{{ order?.id }}</span>
         </div>
         <div class="mt-1 flex justify-between text-sm">
-          <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.creditedAmount') }}</span>
+          <span class="text-gray-500 dark:text-gray-400">{{ t(isHosting ? 'payment.hosting.title' : 'payment.orders.creditedAmount') }}</span>
           <span class="font-medium text-gray-900 dark:text-white">{{ creditedAmountSymbol }}{{ order?.amount?.toFixed(2) }}</span>
         </div>
         <div class="mt-1 flex justify-between text-sm">
@@ -47,8 +47,9 @@
         </div>
       </div>
 
+      <p v-if="isHosting" class="text-sm text-gray-600 dark:text-gray-300">{{ t('payment.hosting.fullRefund') }}</p>
       <!-- Deduct Balance -->
-      <div>
+      <div v-else>
         <div class="flex items-center gap-2">
           <input
             id="deduct-balance"
@@ -102,6 +103,7 @@
             step="0.01"
             min="0.01"
             :max="maxRefundable"
+            :readonly="isHosting"
             class="input pl-7"
             required
           />
@@ -187,7 +189,8 @@ const emit = defineEmits<{
   (e: 'cancel'): void
 }>()
 
-const creditedAmountSymbol = currencySymbol('USD')
+const isHosting = computed(() => props.order?.order_type === 'momo_hosting')
+const creditedAmountSymbol = computed(() => currencySymbol(isHosting.value ? props.order?.currency : 'USD'))
 
 const paymentAmountSymbol = computed(() => currencySymbol(props.order?.currency))
 
@@ -226,7 +229,7 @@ watch(() => props.show, (val) => {
       form.amount = maxRefundable.value
     }
     form.reason = props.order.refund_request_reason || ''
-    form.deduct_balance = true
+    form.deduct_balance = !isHosting.value
     form.force = false
   }
 })

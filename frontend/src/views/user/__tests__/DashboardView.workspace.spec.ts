@@ -22,7 +22,7 @@ vi.mock('vue-i18n', async importOriginal => ({
 const render = () => mount(DashboardView, { global: { stubs: {
   AppLayout: { template: '<main><slot /></main>' },
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
-  Icon: true, BaseDialog: true, ConnectionGuide: true, WorkspaceModels: true,
+  Icon: true, BaseDialog: true, ConnectionGuide: true, WorkspaceModels: true, MomoWorkspaceEntry: true, MomoOrganizations: true,
   UserDashboardStats: true, UserDashboardCharts: true, UserDashboardRecentUsage: true,
 } } })
 

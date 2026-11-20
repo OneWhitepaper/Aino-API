@@ -202,6 +202,17 @@ const routes: RouteRecordRaw[] = [
     redirect: '/home'
   },
   {
+    path: '/momo/authorize',
+    name: 'MomoAuthorize',
+    component: () => import('@/views/user/MomoAuthorizeView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Sign in to MoMo bot',
+      titleKey: 'workspace.momoSignInTitle'
+    }
+  },
+  {
     path: '/dashboard',
     name: 'Dashboard',
     component: () => import('@/views/user/DashboardView.vue'),

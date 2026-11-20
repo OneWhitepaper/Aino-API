@@ -11,7 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const personalReservationSQL = `SELECT id,request_id,api_key_id,member_user_id,source,subscription_id,amount::text,settled_amount::text,unauthorized_amount::text,status,daily_window_start,weekly_window_start,monthly_window_start FROM personal_funding_reservations`
+const personalReservationSQL = `SELECT id,request_id,api_key_id,member_user_id,source,subscription_id,amount::text,settled_amount::text,unauthorized_amount::text,status,daily_window_start,weekly_window_start,monthly_window_start,created_at FROM personal_funding_reservations`
 
 type personalReservation struct {
 	ID                                                int64
@@ -21,11 +21,12 @@ type personalReservation struct {
 	SubscriptionID                                    *int64
 	Amount, SettledAmount, UnauthorizedAmount, Status string
 	Daily, Weekly, Monthly                            *time.Time
+	CreatedAt                                         time.Time
 }
 
 func scanPersonalReservation(row interface{ Scan(...any) error }) (*personalReservation, error) {
 	v := &personalReservation{}
-	e := row.Scan(&v.ID, &v.RequestID, &v.APIKeyID, &v.MemberUserID, &v.Source, &v.SubscriptionID, &v.Amount, &v.SettledAmount, &v.UnauthorizedAmount, &v.Status, &v.Daily, &v.Weekly, &v.Monthly)
+	e := row.Scan(&v.ID, &v.RequestID, &v.APIKeyID, &v.MemberUserID, &v.Source, &v.SubscriptionID, &v.Amount, &v.SettledAmount, &v.UnauthorizedAmount, &v.Status, &v.Daily, &v.Weekly, &v.Monthly, &v.CreatedAt)
 	return v, e
 }
 func publicPersonalReservation(v *personalReservation) *service.PersonalFundingReservation {
@@ -63,6 +64,14 @@ func (r *teamFundingRepository) ReservePersonalFunding(ctx context.Context, c *s
 		}
 		var actor int64
 		if e := tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' FOR UPDATE", c.MemberUserID).Scan(&actor); e != nil {
+			return service.ErrTeamFundingForbidden
+		}
+		var createdAt time.Time
+		var momoPayer bool
+		if e := tx.QueryRowContext(ctx, `SELECT clock_timestamp(), EXISTS(SELECT 1 FROM momo_organizations WHERE workspace_user_id=$1)`, actor).Scan(&createdAt, &momoPayer); e != nil {
+			return e
+		}
+		if momoPayer && !balanceOnly {
 			return service.ErrTeamFundingForbidden
 		}
 		var mode string
@@ -111,6 +120,11 @@ func (r *teamFundingRepository) ReservePersonalFunding(ctx context.Context, c *s
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
+		if momoPayer {
+			if e := checkMomoMonthlyBudget(ctx, tx, actor, createdAt, c.Amount); e != nil {
+				return e
+			}
+		}
 		var windows [3]*time.Time
 		switch c.Source {
 		case service.FundingSourcePersonalBalance:
@@ -140,7 +154,7 @@ func (r *teamFundingRepository) ReservePersonalFunding(ctx context.Context, c *s
 			return service.ErrTeamFundingInvalid
 		}
 		var id int64
-		e = tx.QueryRowContext(ctx, `INSERT INTO personal_funding_reservations(request_id,api_key_id,member_user_id,source,subscription_id,amount,daily_window_start,weekly_window_start,monthly_window_start) VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9) RETURNING id`, c.RequestID, c.APIKeyID, c.MemberUserID, c.Source, c.SubscriptionID, c.Amount, windows[0], windows[1], windows[2]).Scan(&id)
+		e = tx.QueryRowContext(ctx, `INSERT INTO personal_funding_reservations(request_id,api_key_id,member_user_id,source,subscription_id,amount,daily_window_start,weekly_window_start,monthly_window_start,created_at) VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9,$10) RETURNING id`, c.RequestID, c.APIKeyID, c.MemberUserID, c.Source, c.SubscriptionID, c.Amount, windows[0], windows[1], windows[2], createdAt).Scan(&id)
 		if e != nil {
 			return e
 		}

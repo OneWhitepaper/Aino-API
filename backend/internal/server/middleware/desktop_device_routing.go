@@ -20,6 +20,10 @@ func ProvideAPIKeyAuthMiddleware(keys *service.APIKeyService, subscriptions *ser
 	return APIKeyAuthMiddleware(apiKeyAuthWithDeviceRouting(keys, subscriptions, cfg, models, tasks))
 }
 
+func ProvideWorkspaceAPIKeyAuthMiddleware(keys *service.APIKeyService, subscriptions *service.SubscriptionService, cfg *config.Config, models *service.DesktopModelService, tasks *service.ImageTaskService, workspaces *service.MomoWorkspaceService) APIKeyAuthMiddleware {
+	return APIKeyAuthMiddleware(apiKeyAuthWithDeviceRouting(keys, subscriptions, cfg, models, tasks, workspaces))
+}
+
 func desktopDeviceEndpoint(path string) string {
 	switch path {
 	case "/v1/chat/completions":

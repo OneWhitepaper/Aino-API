@@ -954,6 +954,37 @@ describe('PaymentView subscription feature flag', () => {
 
 
 describe('MoMo hosting checkout', () => {
+  it('keeps a desktop visitor on hosting when their account has no purchasable plans', async () => {
+    routeState.query = { tab: 'hosting' }
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    getMomoHosting.mockResolvedValueOnce({ data: { plans: [], entitlement: null, ledger: [], next_before_id: 0 } })
+    createOrder.mockClear()
+    const wrapper = shallowMount(PaymentView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true } } })
+    try {
+      await flushPromises()
+      expect(wrapper.find('[role="tabpanel"]').text()).toContain('payment.hosting.noPlansForAccount')
+      expect(wrapper.text()).not.toContain('payment.recharge.title')
+      expect(wrapper.text()).not.toContain('payment.hosting.purchase')
+      expect(createOrder).not.toHaveBeenCalled()
+    } finally { wrapper.unmount(); routeState.query = {} }
+  })
+
+  it('offers a catalog retry, not another product, after an unavailable hosting response', async () => {
+    routeState.query = { tab: 'hosting' }
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    getMomoHosting.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: { plans: [], entitlement: null, ledger: [], next_before_id: 0 } })
+    const wrapper = shallowMount(PaymentView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true } } })
+    try {
+      await flushPromises()
+      const alert = wrapper.get('[role="alert"]')
+      expect(alert.text()).toContain('payment.hosting.catalogFailed')
+      await alert.get('button').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="tabpanel"]').text()).toContain('payment.hosting.noPlansForAccount')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount(); routeState.query = {} }
+  })
+
   it('retries the same hosting purchase without supplying an editable charge amount', async () => {
     routeState.path = '/purchase'
     routeState.query = { tab: 'hosting' }

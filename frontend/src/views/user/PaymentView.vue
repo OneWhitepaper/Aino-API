@@ -272,6 +272,12 @@
                 {{ t(hosting?.entitlement?.state === 'active' ? 'payment.hosting.renew' : 'payment.hosting.purchase') }}
               </button>
             </template>
+            <div v-else-if="hostingLoadFailed" role="alert" class="space-y-2">
+              <p>{{ t('payment.hosting.catalogFailed') }}</p>
+              <button type="button" class="btn btn-secondary" @click="loadHosting()">{{ t('common.refresh') }}</button>
+            </div>
+            <p v-else-if="hostingLoading" role="status">{{ t('common.loading') }}</p>
+            <p v-else role="status" class="text-sm text-gray-600 dark:text-gray-300">{{ t('payment.hosting.noPlansForAccount') }}</p>
             <section v-if="hosting?.ledger.length" class="space-y-2 border-t border-gray-200 pt-4 dark:border-dark-600">
               <h4 class="font-semibold text-gray-900 dark:text-white">{{ t('payment.hosting.history') }}</h4>
               <ul class="divide-y divide-gray-200 dark:divide-dark-600">
@@ -400,7 +406,8 @@ const loading = ref(true)
 const submitting = ref(false)
 const errorMessage = ref('')
 const errorHintMessage = ref('')
-const activeTab = ref<'recharge' | 'subscription' | 'hosting'>('recharge')
+const hostingRequested = computed(() => route.query.tab === 'hosting')
+const activeTab = ref<'recharge' | 'subscription' | 'hosting'>(hostingRequested.value ? 'hosting' : 'recharge')
 const checkoutTabsId = useId()
 const amount = ref<number | null>(null)
 const selectedMethod = ref('')
@@ -408,6 +415,7 @@ const selectedPlan = ref<SubscriptionPlan | null>(null)
 const previewImage = ref('')
 const hosting = ref<MomoHostingInfo | null>(null)
 const hostingLoading = ref(false)
+const hostingLoadFailed = ref(false)
 const hostingPlanId = ref(0)
 const hostingPaymentMethod = ref('')
 const hostingCheckoutStorageKey = 'payment.hosting.checkout'
@@ -631,7 +639,7 @@ const tabs = computed(() => {
   const result: { key: 'recharge' | 'subscription' | 'hosting'; label: string }[] = []
   if (!checkout.value.balance_disabled) result.push({ key: 'recharge', label: t('payment.tabTopUp') })
   if (subscriptionEnabled.value) result.push({ key: 'subscription', label: t('payment.tabSubscribe') })
-  if (pendingHostingIntent.value || hosting.value?.plans.length || hosting.value?.entitlement) result.push({ key: 'hosting', label: t('payment.hosting.title') })
+  if (hostingRequested.value || pendingHostingIntent.value || hosting.value?.plans.length || hosting.value?.entitlement || hosting.value?.ledger.length) result.push({ key: 'hosting', label: t('payment.hosting.title') })
   return result
 })
 
@@ -697,7 +705,9 @@ const checkoutHostingMethod = computed(() => hostingMethodOptions.value.find(met
   ?? hostingMethodOptions.value.find(method => method.available)?.type)
 
 async function loadHosting(beforeId = 0) {
+  if (hostingLoading.value) return
   hostingLoading.value = true
+  if (!beforeId) hostingLoadFailed.value = false
   try {
     const { data } = await paymentAPI.getMomoHosting(beforeId)
     if (beforeId && hosting.value) data.ledger = [...hosting.value.ledger, ...data.ledger]
@@ -705,6 +715,7 @@ async function loadHosting(beforeId = 0) {
     if (!selectedHostingPlan.value) hostingPlanId.value = data.plans[0]?.id ?? 0
   } catch {
     if (beforeId) appStore.showError(t('common.error'))
+    else { hostingLoadFailed.value = true; hosting.value = null }
   } finally {
     hostingLoading.value = false
   }
@@ -1349,7 +1360,6 @@ onMounted(async () => {
     const [res] = await Promise.all([paymentAPI.getCheckoutInfo(), loadHosting()])
     checkout.value = res.data
     restoreHostingIntent()
-    if (route.query.tab === 'hosting' && tabs.value.some(tab => tab.key === 'hosting')) activeTab.value = 'hosting'
     if (enabledMethods.value.length) {
       const order: readonly string[] = METHOD_ORDER
       const sorted = [...enabledMethods.value].sort((a, b) => {

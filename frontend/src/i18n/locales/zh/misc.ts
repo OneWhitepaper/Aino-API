@@ -435,7 +435,9 @@ export default {
     noActiveSubscription: '暂无有效订阅',
     hosting: {
       title: 'MoMo 托管',
-      description: '为 MoMo 工作区购买固定托管期限。模型调用费用从 Aino 余额单独扣除。',
+      description: '为 MoMo 工作区购买固定托管期限。模型调用费用从 OmniFlow 余额单独扣除。',
+      noPlansForAccount: '当前账号暂无可购买的 MoMo 托管套餐。',
+      catalogFailed: '未能加载托管套餐，请刷新重试。',
       days: '{days} 天',
       resources: '{workspaces} 个工作区',
       resourceLimits: 'CPU 配额 {cpu}% · {memory} 内存 · {data} 存储',

@@ -411,7 +411,9 @@ export default {
     noActiveSubscription: 'No active subscription',
     hosting: {
       title: 'MoMo hosting',
-      description: 'Buy a fixed term for your hosted MoMo workspace. Model usage is charged separately to your Aino balance.',
+      description: 'Buy a fixed term for your hosted MoMo workspace. Model usage is charged separately to your OmniFlow balance.',
+      noPlansForAccount: 'No MoMo hosting plans are currently available to purchase with this account.',
+      catalogFailed: 'Could not load hosting plans. Refresh to try again.',
       days: '{days} days',
       resources: '{workspaces} workspace | {workspaces} workspaces',
       resourceLimits: 'CPU quota: {cpu}% · {memory} RAM · {data} storage',

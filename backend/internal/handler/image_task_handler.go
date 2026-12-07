@@ -23,12 +23,21 @@ import (
 type AsyncImageHandler struct {
 	tasks   *service.ImageTaskService
 	openAI  *OpenAIGatewayHandler
+	gemini  *GatewayHandler
 	execute func(platform string, c *gin.Context)
 }
 
 func NewAsyncImageHandler(tasks *service.ImageTaskService, openAI *OpenAIGatewayHandler) *AsyncImageHandler {
 	h := &AsyncImageHandler{tasks: tasks, openAI: openAI}
 	h.execute = h.executeWithGateway
+	return h
+}
+
+// ProvideAsyncImageHandler connects all production image gateways while keeping
+// the lightweight constructor used by image-task tests available.
+func ProvideAsyncImageHandler(tasks *service.ImageTaskService, openAI *OpenAIGatewayHandler, gemini *GatewayHandler) *AsyncImageHandler {
+	h := NewAsyncImageHandler(tasks, openAI)
+	h.gemini = gemini
 	return h
 }
 
@@ -65,7 +74,7 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 	if target, ok := service.ResolvedTargetPlatformFromContext(c.Request.Context()); ok {
 		platform = target
 	}
-	if platform != service.PlatformOpenAI && platform != service.PlatformGrok {
+	if platform != service.PlatformOpenAI && platform != service.PlatformGrok && platform != service.PlatformGemini {
 		imageTaskJSONError(c, http.StatusNotFound, "not_found_error", "Images API is not supported for this platform")
 		return
 	}
@@ -165,6 +174,13 @@ func (h *AsyncImageHandler) checkSecurityAuditBeforeSubmit(c *gin.Context, apiKe
 	if platform == service.PlatformGrok {
 		parsed := service.ParseGrokMediaRequest(c.GetHeader("Content-Type"), body)
 		model, moderationBody = parsed.Model, parsed.ModerationBody()
+	} else if platform == service.PlatformGemini {
+		parsed, err := service.ParseGeminiImagesRequest(c, body)
+		if err != nil {
+			imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return false
+		}
+		model, moderationBody = parsed.Model, parsed.ModerationBody()
 	} else if h.openAI.gatewayService != nil {
 		parsed, err := h.openAI.gatewayService.ParseOpenAIImagesRequest(c, body)
 		if err != nil {
@@ -203,7 +219,17 @@ func (h *AsyncImageHandler) Get(c *gin.Context) {
 	}
 	if h.openAI != nil && h.openAI.apiKeyService != nil {
 		if fundingTask, loadErr := h.openAI.apiKeyService.LoadAsyncFundingTask(c.Request.Context(), service.AsyncFundingProviderImage, c.Param("task_id"), apiKey.UserID, apiKey.ID); loadErr == nil {
-			if replayErr := h.openAI.apiKeyService.ReplayAsyncFundingUsage(c.Request.Context(), apiKey, fundingTask, h.openAI.gatewayService.RecordUsage); replayErr != nil {
+			var replayErr error
+			var envelope struct {
+				Gateway json.RawMessage `json:"gateway_usage"`
+			}
+			_ = json.Unmarshal(fundingTask.TerminalUsage, &envelope)
+			if len(envelope.Gateway) > 0 && h.gemini != nil && h.gemini.gatewayService != nil {
+				replayErr = h.openAI.apiKeyService.ReplayGatewayAsyncFundingUsage(c.Request.Context(), apiKey, fundingTask, h.gemini.gatewayService.RecordUsage)
+			} else {
+				replayErr = h.openAI.apiKeyService.ReplayAsyncFundingUsage(c.Request.Context(), apiKey, fundingTask, h.openAI.gatewayService.RecordUsage)
+			}
+			if replayErr != nil {
 				imageTaskError(c, replayErr)
 				return
 			}
@@ -234,6 +260,10 @@ func (h *AsyncImageHandler) Get(c *gin.Context) {
 }
 
 func (h *AsyncImageHandler) validateRequest(c *gin.Context, platform string, body []byte) error {
+	if platform == service.PlatformGemini {
+		_, err := service.ParseGeminiImagesRequest(c, body)
+		return err
+	}
 	if h.openAI == nil || h.openAI.gatewayService == nil {
 		return nil
 	}
@@ -255,6 +285,14 @@ func (h *AsyncImageHandler) validateRequest(c *gin.Context, platform string, bod
 }
 
 func (h *AsyncImageHandler) executeWithGateway(platform string, c *gin.Context) {
+	if platform == service.PlatformGemini {
+		if h.gemini == nil {
+			imageTaskJSONError(c, http.StatusServiceUnavailable, "api_error", "Gemini image gateway is unavailable")
+			return
+		}
+		h.gemini.GeminiImages(c)
+		return
+	}
 	if h.openAI == nil {
 		imageTaskJSONError(c, http.StatusServiceUnavailable, "api_error", "image gateway is unavailable")
 		return

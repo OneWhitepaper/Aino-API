@@ -249,6 +249,10 @@ func (r *OpenAIImagesRequest) StickySessionSeed() string {
 }
 
 func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []byte) (*OpenAIImagesRequest, error) {
+	return parseImagesRequest(c, body, true)
+}
+
+func parseImagesRequest(c *gin.Context, body []byte, validateModel bool) (*OpenAIImagesRequest, error) {
 	if c == nil || c.Request == nil {
 		return nil, fmt.Errorf("missing request context")
 	}
@@ -291,7 +295,7 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 	catalogModel := req.Model
 	// Composite middleware preserves multipart bodies, including their public
 	// alias. Validate and forward the resolved model without altering uploads.
-	if platform, _ := ResolvedTargetPlatformFromContext(c.Request.Context()); platform == PlatformOpenAI {
+	if platform, _ := ResolvedTargetPlatformFromContext(c.Request.Context()); platform == PlatformOpenAI || platform == PlatformGemini {
 		if model, ok := ResolvedUpstreamModelFromContext(c.Request.Context()); ok {
 			// JSON may already have been rewritten by composite middleware;
 			// multipart still carries the public name. Both share its grant.
@@ -305,7 +309,7 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 		key := getAPIKeyFromContext(c)
 		req.desktopImageGrant = &desktopImagesModelGrant{catalogModel: catalogModel, parsedModel: req.Model, apiKeyID: key.ID, groupID: *key.GroupID}
 	}
-	if err := validateCompatibleImagesModel(req.Model); err != nil && req.desktopImageGrant == nil {
+	if err := validateCompatibleImagesModel(req.Model); err != nil && validateModel && req.desktopImageGrant == nil {
 		return nil, err
 	}
 	req.SizeTier = normalizeOpenAIImageSizeTier(req.Size)

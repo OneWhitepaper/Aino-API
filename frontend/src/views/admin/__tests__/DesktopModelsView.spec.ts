@@ -111,6 +111,24 @@ describe('real admin model workbench', () => {
     expect(sent.models[2].capabilities.image_quality_options).toEqual(['auto', 'high', 'max'])
   })
 
+  it('edits Gemini image routing, selects it as default, and saves the image catalog', async () => {
+    vi.mocked(getAllIncludingInactive).mockResolvedValue([...groups, { id: 39, name: 'Nano Banana生图', platform: 'gemini', status: 'active', allow_image_generation: true } as AdminGroup])
+    const { page } = await start()
+    await page.get('[data-testid="tab-image"]').trigger('click')
+    await page.get('[data-testid="model-edit"]').trigger('click')
+    expect(page.get('[data-testid="editor-group"]').text()).toContain('Nano Banana生图')
+    await page.get('[data-testid="editor-group"]').setValue('39')
+    await page.get('[data-testid="editor-model"]').setValue('gemini-3-pro-image-preview')
+    expect(page.find('[data-image-quality="high"]').exists()).toBe(false)
+    await page.get('.dm-panel-form').trigger('submit')
+    await page.get('[data-testid="default-select"]').setValue('image')
+    await page.get('[data-testid="save-catalog"]').trigger('click')
+    await flushPromises()
+    const sent = vi.mocked(updateDesktopSettings).mock.calls[0][0]
+    expect(sent.default_image_model_id).toBe('image')
+    expect(sent.models[2]).toMatchObject({ platform: 'gemini', group_id: 39, model: 'gemini-3-pro-image-preview', api_mode: 'images_generations', capabilities: { image_generation: true, image_quality_options: ['auto'] } })
+  })
+
   it('validates additions without changing the catalog and confirms discarding editor fields', async () => {
     const { page } = await start()
     await page.get('[data-testid="model-add"]').trigger('click')

@@ -178,7 +178,7 @@
             <legend>{{ t('admin.settings.desktop.catalog.image.qualityTitle') }}</legend>
             <p>{{ t('admin.settings.desktop.catalog.image.qualityHint') }}</p>
             <div>
-              <label v-for="quality in imageQualities" :key="quality">
+              <label v-for="quality in availableImageQualities" :key="quality">
                 <input
                   v-model="entry.capabilities.image_quality_options"
                   type="checkbox"
@@ -316,8 +316,12 @@ const capabilityFields = ['tools', 'vision', 'reasoning'] as const
 const image = computed(() => purposeOf(entry.value) === 'image')
 const changedRoute = computed(() => !!props.previous && routeChanged(props.previous, entry.value))
 const selectedGroup = computed(() => props.groups.find(group => group.id === entry.value.group_id))
-const availableGroups = computed(() => props.groups.filter(group => !image.value || ['openai', 'grok', 'composite'].includes(group.platform)))
-const availablePlatforms = computed(() => image.value ? platforms.filter(platform => ['openai', 'grok'].includes(platform)) : platforms)
+const availableGroups = computed(() => props.groups.filter(group => !image.value || ['openai', 'grok', 'gemini', 'composite'].includes(group.platform)))
+const availablePlatforms = computed(() => image.value ? platforms.filter(platform => ['openai', 'grok', 'gemini'].includes(platform)) : platforms)
+const availableImageQualities = computed(() => entry.value.platform === 'gemini' ? ['auto'] : imageQualities)
+watch(() => entry.value.platform, platform => {
+  if (platform === 'gemini' && image.value) entry.value.capabilities.image_quality_options = entry.value.capabilities.image_quality_options?.filter(quality => quality === 'auto') ?? []
+}, { immediate: true })
 const availableProtocols = computed(() => (Object.keys(protocolLabels) as DesktopModelEntry['api_mode'][]).filter(protocol => (protocol === 'images_generations') === image.value))
 watch(entry, () => emit('dirty', JSON.stringify(entry.value) !== baseline), { deep: true })
 function invalidateVerification(): void { if (changedRoute.value) entry.value.agent_verified = false }

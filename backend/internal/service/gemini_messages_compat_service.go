@@ -1131,6 +1131,14 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
 	}
 
+	if IsGeminiImagesRequest(c) {
+		var err error
+		body, err = s.prepareGeminiImagesDispatch(ctx, c, account, mappedModel, body)
+		if err != nil {
+			return nil, s.writeGoogleError(c, http.StatusBadRequest, err.Error())
+		}
+	}
+
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
@@ -1577,7 +1585,9 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 			b, _ := json.Marshal(collected)
 			upstreamResponseModelObserverFromContext(c).ObserveGemini(b)
 			observeGeminiImageOutputs(c, b)
-			c.Data(http.StatusOK, "application/json", b)
+			if err := s.writeNativeImageCompatibleResponse(c, account, http.StatusOK, "application/json", b); err != nil {
+				return nil, err
+			}
 			usage = usageObj
 		} else {
 			usageResp, err := s.handleNativeNonStreamingResponse(c, resp, isOAuth, account, requestID)
@@ -1601,7 +1611,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		imageCount = observedGeminiImageOutputs(c)
 	}
 
-	return &ForwardResult{
+	result := &ForwardResult{
 		RequestID:                     requestID,
 		UpstreamHeaders:               resp.Header,
 		Usage:                         *usage,
@@ -1618,7 +1628,15 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		ImageCount:                    imageCount,
 		ImageSize:                     imageSize,
 		ImageInputSize:                imageInputSize,
-	}, nil
+	}
+	if bridge := geminiImagesBridgeFromContext(c); bridge != nil {
+		if result.ImageInputSize == "" {
+			result.ImageInputSize = "1K"
+		}
+		result.ImageOutputSizes = append([]string(nil), bridge.outputSizes...)
+		ApplyForwardImageBillingResolution(result)
+	}
+	return result, nil
 }
 
 // checkErrorPolicyInLoop 在重试循环内对上游错误响应检查错误策略，resp 已重建可直接使用。
@@ -2880,7 +2898,9 @@ func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Co
 	if contentType == "" {
 		contentType = "application/json"
 	}
-	c.Data(resp.StatusCode, contentType, respBody)
+	if err := s.writeNativeImageCompatibleResponse(c, account, resp.StatusCode, contentType, respBody); err != nil {
+		return nil, err
+	}
 
 	if u := extractGeminiUsage(respBody); u != nil {
 		return u, nil

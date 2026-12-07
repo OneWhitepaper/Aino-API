@@ -541,7 +541,9 @@ func (s *APIKeyService) prepareFundingRequestWithPlan(ctx context.Context, key *
 		next.ImageTokenPricing = false
 		s.classifyFundingImagePricing(c, &copy, next, next.Model)
 		candidateModel := FundingDispatchModel(c)
-		if candidateModel == "" || next.ImageEndpoint {
+		if next.GeminiImagesBodySHA256 != "" {
+			candidateModel = next.GeminiImagesModel
+		} else if candidateModel == "" || next.ImageEndpoint {
 			candidateModel = account.GetMappedModel(next.Model)
 		}
 		s.classifyFundingImagePricing(c, &copy, next, candidateModel)

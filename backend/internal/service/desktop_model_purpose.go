@@ -13,6 +13,9 @@ func validateDesktopImageQualities(entry DesktopModelEntry) error {
 	allowed := map[string]bool{"auto": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
 	seen := map[string]bool{}
 	for _, quality := range options {
+		if entry.Platform == PlatformGemini && quality != "auto" {
+			return invalidDesktopSettings("Gemini image models support automatic quality; select resolution through image size")
+		}
 		if !allowed[quality] || seen[quality] {
 			return invalidDesktopSettings("image quality options must be supported unique values")
 		}
@@ -33,7 +36,7 @@ func desktopModelSupportsPurpose(entry DesktopModelEntry, purpose string) bool {
 		return false
 	}
 	if purpose == DesktopPurposeImage {
-		return entry.Capabilities.ImageGeneration && (entry.Platform == PlatformOpenAI || entry.Platform == PlatformGrok)
+		return entry.Capabilities.ImageGeneration && (entry.Platform == PlatformOpenAI || entry.Platform == PlatformGrok || entry.Platform == PlatformGemini)
 	}
 	return entry.AgentVerified && entry.Capabilities.Tools
 }

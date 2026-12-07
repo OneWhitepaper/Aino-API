@@ -906,12 +906,13 @@ func validateFundingRequestPlan(req *http.Request, plan *FundingRequestPlan) err
 		return err
 	}
 	// Code Assist wraps native Gemini requests in a request envelope.
+	envelopeModel, _ := fields["model"].(string)
 	if wrapped := fundingObject(fields["request"]); len(wrapped) > 0 {
 		fields = wrapped
 	}
 	if finalModel, ok := fields["model"].(string); ok && finalModel != "" {
 		finalModel = strings.TrimPrefix(finalModel, "models/")
-		allowed := finalModel == plan.Model
+		allowed := finalModel == plan.Model || plan.GeminiImagesBodySHA256 != "" && finalModel == plan.GeminiImagesModel
 		for _, model := range plan.BillingModels {
 			allowed = allowed || finalModel == strings.TrimPrefix(model, "models/")
 		}
@@ -934,6 +935,9 @@ func validateFundingRequestPlan(req *http.Request, plan *FundingRequestPlan) err
 		}
 		return nil
 	case FundingRequestImage:
+		if plan.ImageEndpoint && plan.GeminiImagesBodySHA256 != "" {
+			return validateGeminiImagesFunding(req, fields, plan, envelopeModel)
+		}
 		if plan.ImageEndpoint && strings.Contains(req.URL.Path, "/images/") {
 			return nil // All image sizes were priced; count and body remain bounded.
 		}

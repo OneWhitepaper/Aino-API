@@ -32,7 +32,9 @@ func applyFundingAccountEnvelope(ctx context.Context, account *Account, plan *Fu
 		return nil
 	}
 	model := strings.TrimSpace(plan.Model)
-	if selected := strings.TrimSpace(FundingDispatchModel(ctx)); selected != "" && !plan.ImageEndpoint {
+	if plan.GeminiImagesBodySHA256 != "" {
+		model = plan.GeminiImagesModel
+	} else if selected := strings.TrimSpace(FundingDispatchModel(ctx)); selected != "" && !plan.ImageEndpoint {
 		model = selected
 	} else {
 		if resolved, ok := ResolvedUpstreamModelFromContext(ctx); ok && resolved != "" {

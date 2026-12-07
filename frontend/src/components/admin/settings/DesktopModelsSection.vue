@@ -99,7 +99,7 @@
               <legend class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.settings.desktop.catalog.image.qualityTitle') }}</legend>
               <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.settings.desktop.catalog.image.qualityHint') }}</p>
               <div class="flex flex-wrap gap-x-6 gap-y-3 text-sm text-gray-700 dark:text-gray-300">
-                <label v-for="quality in imageQualities" :key="quality" class="flex items-center gap-2">
+                <label v-for="quality in entry.platform === 'gemini' ? ['auto'] : imageQualities" :key="quality" class="flex items-center gap-2">
                   <input type="checkbox" :data-image-quality="quality" :checked="entry.capabilities.image_quality_options?.includes(quality) ?? false" @change="setImageQuality(index, quality, checkedValue($event))" />
                   {{ t(`admin.settings.desktop.catalog.image.qualityLabels.${quality}`) }}
                 </label>
@@ -154,7 +154,7 @@ const imageQualities = ['auto', 'low', 'medium', 'high', 'xhigh', 'max'] as cons
 const capabilityFields = ['tools', 'vision', 'reasoning'] as const
 const platforms: DesktopModelEntry['platform'][] = ['openai', 'anthropic', 'gemini', 'antigravity', 'grok', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go']
 function platformOptions(entry: DesktopModelEntry) {
-  const allowed = entry.api_mode === 'images_generations' ? platforms.filter(value => value === 'openai' || value === 'grok') : platforms
+  const allowed = entry.api_mode === 'images_generations' ? platforms.filter(value => value === 'openai' || value === 'grok' || value === 'gemini') : platforms
   return allowed.map(value => ({ value, label: value }))
 }
 const protocols = [
@@ -184,6 +184,7 @@ function update(patch: Partial<DesktopSettings>): void {
 function edit(index: number, patch: Partial<DesktopModelEntry>): void {
   const previous = props.modelValue.models[index]
   const entry = { ...previous, ...patch }
+  if (entry.platform === 'gemini' && entry.api_mode === 'images_generations') entry.capabilities = { ...entry.capabilities, image_quality_options: entry.capabilities.image_quality_options?.filter(quality => quality === 'auto') ?? [] }
   if (patch.api_mode) entry.capabilities = { ...entry.capabilities, image_generation: patch.api_mode === 'images_generations' }
   // Changing the upstream selection invalidates its prior end-to-end verification.
   if (['model', 'group_id', 'platform', 'api_mode'].some(key => key in patch && patch[key as keyof DesktopModelEntry] !== previous[key as keyof DesktopModelEntry])) entry.agent_verified = false
@@ -242,7 +243,7 @@ async function showInvalidModel(index: number, event: Event): Promise<void> {
 }
 
 function groupOptions(entry: DesktopModelEntry) {
-  const available = entry.api_mode === 'images_generations' ? groups.value.filter(group => ['openai', 'grok', 'composite'].includes(group.platform)) : groups.value
+  const available = entry.api_mode === 'images_generations' ? groups.value.filter(group => ['openai', 'grok', 'gemini', 'composite'].includes(group.platform)) : groups.value
   const options = available.map(group => ({ value: group.id, label: `${group.name} · ${group.platform}` }))
   if (entry.group_id && !groups.value.some(group => group.id === entry.group_id)) options.push({ value: entry.group_id, label: `${t('admin.settings.desktop.unavailableGroup')} #${entry.group_id}` })
   return options

@@ -149,8 +149,8 @@ func validateDesktopSettings(settings DesktopSettings) error {
 		if !map[string]bool{"chat_completions": true, "responses": true, "anthropic_messages": true, "images_generations": true}[entry.APIMode] {
 			return invalidDesktopSettings("unsupported model protocol")
 		}
-		if entry.APIMode == "images_generations" && (!entry.Capabilities.ImageGeneration || entry.Platform != PlatformOpenAI && entry.Platform != PlatformGrok) {
-			return invalidDesktopSettings("image models require image generation capability and an OpenAI or Grok image platform")
+		if entry.APIMode == "images_generations" && (!entry.Capabilities.ImageGeneration || entry.Platform != PlatformOpenAI && entry.Platform != PlatformGrok && entry.Platform != PlatformGemini) {
+			return invalidDesktopSettings("image models require image generation capability and an OpenAI, Grok or Gemini image platform")
 		}
 		if entry.APIMode != "images_generations" && entry.Capabilities.ImageGeneration {
 			return invalidDesktopSettings("image generation capability requires the Images API protocol")

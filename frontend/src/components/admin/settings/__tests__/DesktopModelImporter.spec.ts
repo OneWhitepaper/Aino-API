@@ -43,6 +43,21 @@ describe('DesktopModelImporter', () => {
     expect((wrapper.get('[data-testid="desktop-import-confirm"]').element as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('discovers and imports Gemini image models while preserving the desktop Images API', async () => {
+    const geminiGroup = { id: 39, name: 'Nano Banana生图', platform: 'gemini', status: 'active', allow_image_generation: true } as AdminGroup
+    list.mockResolvedValue({ items: [{ ...source, id: 39, platform: 'gemini' }], pages: 1 })
+    syncUpstreamModels.mockResolvedValue({ models: ['gemini-3-pro-image-preview'] })
+    const wrapper = mount(DesktopModelImporter, { props: { groups: [geminiGroup], groupsLoading: false, models: [], purpose: 'image' } })
+    const selector = wrapper.findAllComponents(Select).find(select => select.props('id') === 'desktop-import-group')!
+    expect(selector.props('options')).toContainEqual({ value: 39, label: 'Nano Banana生图 · gemini' })
+    await selectGroup(wrapper, 39)
+    await wrapper.get('[data-testid="desktop-import-fetch"]').trigger('click')
+    await flushPromises()
+    expect(syncUpstreamModels).toHaveBeenCalledWith(39)
+    await wrapper.get('[data-testid="desktop-import-confirm"]').trigger('click')
+    expect(wrapper.emitted('import')![0][0]).toEqual([expect.objectContaining({ model: 'gemini-3-pro-image-preview', platform: 'gemini', group_id: 39, api_mode: 'images_generations', capabilities: expect.objectContaining({ image_generation: true }) })])
+  })
+
   it('ignores a discovery response after the selected group changes', async () => {
     let resolve!: (value: { models: string[] }) => void
     syncUpstreamModels.mockImplementationOnce(() => new Promise(done => { resolve = done }))

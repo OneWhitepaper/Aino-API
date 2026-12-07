@@ -82,3 +82,19 @@ func TestAdminDesktopSettingsReportsStorageFailure(t *testing.T) {
 	_, err := svc.UpdateDesktopSettings(context.Background(), DesktopSettings{CredentialTTLSeconds: 900})
 	require.ErrorContains(t, err, "database unavailable")
 }
+
+func TestAdminDesktopSettingsGeminiImageRoundTrip(t *testing.T) {
+	svc, _, settings, group := desktopAdminFixture()
+	group.Platform = PlatformGemini
+	settings.DefaultModelID = nil
+	settings.Models = settings.Models[1:]
+	settings.Models[0].Platform = PlatformGemini
+	settings.Models[0].Model = "gemini-3-pro-image-preview"
+	settings.Models[0].Capabilities.ImageQualityOptions = nil
+	saved, err := svc.UpdateDesktopSettings(context.Background(), settings)
+	require.NoError(t, err)
+	loaded, err := svc.GetDesktopSettings(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, saved, loaded)
+	require.True(t, desktopModelSupportsPurpose(loaded.Models[0], DesktopPurposeImage))
+}

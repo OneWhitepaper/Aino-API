@@ -88,7 +88,7 @@ let accountsRequest = 0
 let modelsRequest = 0
 const group = computed(() => props.groups.find(item => item.id === groupID.value))
 const sources = computed(() => accountID.value === 0 ? accounts.value : accounts.value.filter(item => item.id === accountID.value))
-const groupOptions = computed(() => props.groups.filter(item => props.purpose !== 'image' || ['openai', 'grok', 'composite'].includes(item.platform)).map(item => ({ value: item.id, label: `${item.name} · ${item.platform}` })))
+const groupOptions = computed(() => props.groups.filter(item => props.purpose !== 'image' || ['openai', 'grok', 'gemini', 'composite'].includes(item.platform)).map(item => ({ value: item.id, label: `${item.name} · ${item.platform}` })))
 const accountOptions = computed(() => [{ value: 0, label: t('admin.settings.desktop.import.wholeGroup') }, ...accounts.value.map(item => ({ value: item.id, label: `${item.name} · ${item.platform} · ${item.type}` }))])
 const protocolOptions = computed(() => [
   { value: 'auto', label: t('admin.settings.desktop.import.autoProtocol') },
@@ -143,7 +143,7 @@ async function loadAccounts(): Promise<void> {
       pages = result.pages
       page++
     } while (page <= pages)
-    accounts.value = items.filter(item => (selectedGroup.platform === 'composite' || item.platform === selectedGroup.platform) && (props.purpose !== 'image' || ['openai', 'grok'].includes(item.platform)))
+    accounts.value = items.filter(item => (selectedGroup.platform === 'composite' || item.platform === selectedGroup.platform) && (props.purpose !== 'image' || ['openai', 'grok', 'gemini'].includes(item.platform)))
   } catch {
     if (request === accountsRequest) accountsError.value = true
   } finally {

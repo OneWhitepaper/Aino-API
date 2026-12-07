@@ -110,3 +110,20 @@ func TestDesktopImageLeaseRevalidatesImageOnlyModels(t *testing.T) {
 	repo.lease.Purpose = DesktopPurposeChat
 	require.ErrorIs(t, keys.ValidateDesktopCredential(context.Background(), key), ErrDesktopCredentialRevoked, "chat lease must not inherit image allowlist")
 }
+
+func TestDesktopGeminiImageCatalogAndCredential(t *testing.T) {
+	models, keys := desktopImageFixture(t)
+	models.keys.groupRepo.(*desktopGroupRepo).groups[0].Platform = PlatformGemini
+	repo := models.settings.settingRepo.(*desktopSettingsRepo)
+	repo.values["desktop.models"] = `[{"id":"image","group_id":11,"model":"fixture-image","display_name":"Banana","provider_label":"Gemini","platform":"gemini","api_mode":"images_generations","capabilities":{"image_generation":true}}]`
+	list, err := models.ListForUser(context.Background(), 17)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.Equal(t, "available", list[0].State)
+	leaseRepo := &desktopImageLeaseRepo{}
+	svc := NewDesktopCredentialService(leaseRepo, keys, models, nil, desktopImageParentCache{})
+	response, err := svc.IssueOrReuseLease(context.Background(), DesktopCredentialRequest{UserID: 17, DeviceID: uuid.NewString(), ConnectionGrantID: uuid.NewString(), SessionFamilyID: "family", ModelID: "image", Purpose: DesktopPurposeImage})
+	require.NoError(t, err)
+	require.NotNil(t, response)
+	require.Equal(t, 1, leaseRepo.issued)
+}

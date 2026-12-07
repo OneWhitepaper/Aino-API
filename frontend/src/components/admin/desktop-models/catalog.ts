@@ -15,7 +15,7 @@ export function canDefault(entry: DesktopModelEntry, groups: AdminGroup[]): bool
   const group = groups.find(group => group.id === entry.group_id)
   if (!group || group.status !== 'active' || !modelAllowedForImport(group, entry.model)) return false
   return purposeOf(entry) === 'image'
-    ? !!entry.capabilities.image_generation && group.allow_image_generation && ['openai', 'grok'].includes(entry.platform)
+    ? !!entry.capabilities.image_generation && group.allow_image_generation && ['openai', 'grok', 'gemini'].includes(entry.platform)
     : entry.agent_verified && entry.capabilities.tools
 }
 export function routeChanged(previous: DesktopModelEntry, next: DesktopModelEntry): boolean {
@@ -60,7 +60,7 @@ export function validateEntry(entry: DesktopModelEntry, models: DesktopModelEntr
     if (!modelAllowedForImport(group, entry.model)) errors.model = 'allowlist'
     if (purposeOf(entry) === 'image' && !group.allow_image_generation) errors.group_id = 'imagePermission'
   }
-  if (!platforms.includes(entry.platform) || (purposeOf(entry) === 'image' && !['openai', 'grok'].includes(entry.platform))) errors.platform = 'platform'
+  if (!platforms.includes(entry.platform) || (purposeOf(entry) === 'image' && !['openai', 'grok', 'gemini'].includes(entry.platform))) errors.platform = 'platform'
   if (!Object.prototype.hasOwnProperty.call(protocolLabels, entry.api_mode)) errors.api_mode = 'protocol'
   if (!Number.isSafeInteger(entry.sort_order)) errors.sort_order = 'integer'
   for (const key of ['context_window', 'max_output_tokens'] as const) {

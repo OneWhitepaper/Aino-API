@@ -6,6 +6,9 @@ package service
 // limits before dispatch. ProviderBound means those limits also cover server-side
 // state and protocols that do not preserve the client's explicit output limit.
 type FundingRequestPlan struct {
+	// Request-local proof issued only by the trusted Gemini Images adapter.
+	GeminiImagesModel      string   `json:"-"`
+	GeminiImagesBodySHA256 string   `json:"-"`
 	Body                   []byte   `json:"-"`
 	ContentType            string   `json:"content_type,omitempty"`
 	Kind                   string   `json:"kind"`

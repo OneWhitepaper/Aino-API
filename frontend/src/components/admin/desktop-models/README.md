@@ -27,3 +27,17 @@
 新增页面和 API 测试位于 `src/views/admin/__tests__/DesktopModelsView.spec.ts`、`src/api/__tests__/admin.desktopSettings.spec.ts`。
 后端用例位于 `internal/service/setting_desktop_admin_test.go`、`internal/handler/admin/setting_handler_desktop_test.go`。
 本地视觉验收夹具隔离于忽略目录 `.taste-skill`，不进入正式构建，也不访问线上设置。
+
+## Gemini / Nano Banana 生图
+
+生图分组导入、模型编辑、默认生图模型和桌面凭证支持 Gemini 平台。分组仍需开启图片生成权限；导入模型只选择分组，不固定上游账号。
+
+桌面端继续请求 `/v1/images/generations` 或 `/v1/images/edits`。服务器转换为 Gemini 原生 `generateContent`，并把图片转换为 `data[].b64_json`。`response_format=url` 同时提供图片 data URL；异步接口沿用原有对象存储与任务轮询。API Key、OAuth 和 Vertex 账号复用现有 Gemini 调度和鉴权。
+
+支持文本生图、multipart 图片编辑、data URL 和公开 HTTP(S) 图片编辑输入。远程图片经选中账号的代理下载，复用公网地址及重定向校验；不携带上游密钥。输入图片最多 14 张，转换后请求最多 20 MB。
+
+每次请求生成一张图片（`n=1`），支持 `auto`、`1K`、`2K`、`4K` 和常用 Images API 尺寸。像素尺寸映射为 Gemini 的比例与分辨率档，具体像素由上游返回；2.5 Flash Image 只支持 1K。质量只提供 `auto`，流式、蒙版和无 Gemini 对应的专有参数会在调用前报错。
+
+账单保留原有分组定价、模型映射和付款来源，使用返回图片的实际张数及尺寸；思考图片不作为交付图片收费，无图、拦截和损坏数据不记成功生图。转换后的请求与已有资金预留绑定，修改模型、增加图片数或重复派发仍会被拒绝。异步图片账单保存可恢复的 Gemini 计费快照。
+
+回归测试：前端 `DesktopModelImporter.spec.ts`、`DesktopModelsView.spec.ts`；后端 `gemini_images_bridge_test.go`、`gemini_images_test.go`、`desktop_image_models_test.go` 和 `setting_desktop_admin_test.go`。使用模拟上游，不发送付费生图请求。

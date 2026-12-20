@@ -164,6 +164,36 @@ describe('AccountTestModal', () => {
     expect(preview.attributes('src')).toBe('data:image/png;base64,QUJD')
   })
 
+  it.each(['nano-banana-2', 'nano-banana-2.1', 'nano-banana-pro'])(
+    'Gemini Banana 生图别名 %s 使用生图测试并携带提示词',
+    async (modelId) => {
+      getAvailableModels.mockResolvedValue([{ id: modelId, display_name: modelId }])
+      const wrapper = mountModal()
+      await wrapper.setProps({ show: true })
+      await flushPromises()
+
+      ;(wrapper.vm as any).selectedModelId = modelId
+      await flushPromises()
+
+      const promptInput = wrapper.find('textarea.textarea-stub')
+      expect(promptInput.exists()).toBe(true)
+      await promptInput.setValue('A red apple on a plain white background.')
+
+      const startButton = wrapper.findAll('button').find((button) => button.text().includes('admin.accounts.startTest'))
+      expect(startButton).toBeTruthy()
+      await startButton!.trigger('click')
+      await flushPromises()
+
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      const [, request] = (global.fetch as any).mock.calls[0]
+      expect(JSON.parse(request.body)).toMatchObject({
+        model_id: modelId,
+        prompt: 'A red apple on a plain white background.'
+      })
+      expect(wrapper.find('img[alt="test-image-1"]').exists()).toBe(true)
+    }
+  )
+
   it('grok 账号测试默认选择 Grok 模型', async () => {
     getAvailableModels.mockResolvedValue([
       { id: 'grok-4.3', display_name: 'Grok 4.3' },

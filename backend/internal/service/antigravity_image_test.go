@@ -3,6 +3,7 @@
 package service
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -38,6 +39,20 @@ func TestIsImageGenerationModel_RegularModel(t *testing.T) {
 	// 验证不会误匹配包含关键词的自定义模型名
 	require.False(t, isImageGenerationModel("my-gemini-3-pro-image-test"))
 	require.False(t, isImageGenerationModel("custom-gemini-2.5-flash-image-wrapper"))
+}
+
+func TestCreateGeminiTestPayload_BananaAliasesUseImageMode(t *testing.T) {
+	for _, model := range []string{"nano-banana-2", "nano-banana-2.1", "nano-banana-pro"} {
+		t.Run(model, func(t *testing.T) {
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(createGeminiTestPayload(model, "draw a red apple"), &payload))
+
+			generationConfig, ok := payload["generationConfig"].(map[string]any)
+			require.True(t, ok, "image aliases should include generationConfig")
+			require.Equal(t, []any{"TEXT", "IMAGE"}, generationConfig["responseModalities"])
+			require.Contains(t, generationConfig, "imageConfig")
+		})
+	}
 }
 
 // TestIsImageGenerationModel_CaseInsensitive 测试大小写不敏感

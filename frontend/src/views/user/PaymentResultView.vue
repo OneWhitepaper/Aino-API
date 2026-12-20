@@ -28,6 +28,9 @@
           <h2 class="mt-4 text-2xl font-bold text-gray-900 dark:text-white">
             {{ statusTitle }}
           </h2>
+          <p v-if="isSuccess && order && 'order_type' in order && order.order_type === 'momo_hosting'" class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+            <RouterLink to="/purchase?tab=hosting" class="underline">{{ t('payment.hosting.paidHint') }}</RouterLink>
+          </p>
           <p v-if="isPending" class="mt-2 text-sm text-gray-500 dark:text-gray-400">
             {{ t('payment.result.processingHint') }}
           </p>
@@ -44,7 +47,7 @@
               <span class="font-medium text-gray-900 dark:text-white">{{ order.out_trade_no }}</span>
             </div>
             <div v-if="hasAmountFields(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.baseAmount') }}</span>
+              <span class="text-gray-500 dark:text-gray-400">{{ t(order.order_type === 'momo_hosting' ? 'payment.hosting.title' : 'payment.orders.baseAmount') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(baseAmount) }}</span>
             </div>
             <div v-if="hasAmountFields(order) && order.fee_rate > 0" class="flex justify-between">
@@ -173,11 +176,15 @@ const localeCode = computed(() => {
   return undefined
 })
 
+const hostingOrder = computed(() => order.value && 'order_type' in order.value && order.value.order_type === 'momo_hosting')
+
 const isSuccess = computed(() => {
+  if (hostingOrder.value) return order.value?.status === 'COMPLETED'
   return isSuccessStatus(order.value?.status)
 })
 
 const isPending = computed(() => {
+  if (hostingOrder.value && (order.value?.status === 'PAID' || order.value?.status === 'RECHARGING')) return true
   return isPendingStatus(order.value?.status)
 })
 

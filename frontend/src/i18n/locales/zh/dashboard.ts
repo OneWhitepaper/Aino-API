@@ -858,6 +858,8 @@ export default {
   profile: {
     title: '个人设置',
     description: '管理您的账户信息和设置',
+    accountId: 'OmniFlow 账号 ID',
+    copyAccountId: '复制账号 ID',
     accountBalance: '账户余额',
     concurrencyLimit: '并发限制',
     rpmLimit: 'RPM 限制',

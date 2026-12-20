@@ -854,6 +854,8 @@ export default {
   profile: {
     title: 'Profile Settings',
     description: 'Manage your account information and settings',
+    accountId: 'OmniFlow account ID',
+    copyAccountId: 'Copy account ID',
     accountBalance: 'Account Balance',
     concurrencyLimit: 'Concurrency Limit',
     rpmLimit: 'RPM Limit',

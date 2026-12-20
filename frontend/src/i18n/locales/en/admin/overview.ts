@@ -741,6 +741,7 @@ export default {
       createdAt: 'Created',
       totalRecharged: 'Total Recharged',
       roles: {
+        momo_workspace_payer: 'MoMo company wallet',
         admin: 'Admin',
         user: 'User'
       },

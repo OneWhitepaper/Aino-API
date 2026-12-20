@@ -46,6 +46,7 @@ func RegisterPaymentRoutes(
 		authenticated.GET("/config", paymentHandler.GetPaymentConfig)
 		authenticated.GET("/checkout-info", paymentHandler.GetCheckoutInfo)
 		authenticated.GET("/plans", paymentHandler.GetPlans)
+		authenticated.GET("/momo-hosting", paymentHandler.GetMomoHosting)
 		authenticated.GET("/limits", paymentHandler.GetLimits)
 		authenticated.POST("/quote", paymentHandler.Quote)
 
@@ -98,6 +99,9 @@ func RegisterPaymentRoutes(
 	{
 		// Dashboard
 		adminGroup.GET("/dashboard", adminPaymentHandler.GetDashboard)
+		adminGroup.GET("/momo-hosting", adminPaymentHandler.GetMomoHosting)
+		adminGroup.POST("/momo-hosting/plans", adminPaymentHandler.PublishMomoHostingPlan)
+		adminGroup.DELETE("/momo-hosting/plans/:id", adminPaymentHandler.RetireMomoHostingPlan)
 
 		// Config
 		adminGroup.GET("/config", adminPaymentHandler.GetConfig)
@@ -112,6 +116,7 @@ func RegisterPaymentRoutes(
 			adminOrders.POST("/:id/retry", adminPaymentHandler.RetryFulfillment)
 			adminOrders.POST("/:id/refund", adminPaymentHandler.ProcessRefund)
 			adminOrders.POST("/:id/refund/query", adminPaymentHandler.QueryAndFinalizeRefund)
+			adminOrders.POST("/:id/refund/confirm", adminPaymentHandler.ConfirmMomoHostingRefund)
 		}
 
 		// Subscription Plans

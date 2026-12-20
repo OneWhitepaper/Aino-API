@@ -44,7 +44,7 @@ func resolveRequestFunding(c *gin.Context, keys *service.APIKeyService, key *ser
 			return nil, nil, service.ErrTeamFundingCostUnbounded.WithCause(err)
 		}
 		if int64(len(body)) > limit {
-			if next.Funding.IsShared() {
+			if next.Funding.RequiresBoundedFunding() {
 				return nil, nil, service.ErrTeamFundingCostUnbounded
 			}
 			// Personal adapters keep their established body limit and billing

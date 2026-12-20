@@ -173,6 +173,11 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 }
 
 func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
+	if cmd.PersonalFundingReservationID == 0 && (cmd.BalanceCost > 0 || cmd.SubscriptionCost > 0 || cmd.FundingReservationID > 0) {
+		if err := rejectMomoDirectUsageBilling(ctx, tx, cmd); err != nil {
+			return err
+		}
+	}
 	if cmd.FundingReservationID > 0 {
 		// Payer debit, member budget and ledger settle inside the same transaction
 		// as the existing request claim and caller key/account quota effects.

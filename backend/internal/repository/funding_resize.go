@@ -136,6 +136,9 @@ func (r *teamFundingRepository) ResizeFundingReservation(ctx context.Context, id
 			return service.ErrTeamFundingForbidden
 		}
 		if v.Source == service.FundingSourcePersonalBalance {
+			if e = checkMomoMonthlyBudget(ctx, tx, user, v.CreatedAt, delta.StringFixed(8)); e != nil {
+				return e
+			}
 			res, e := tx.ExecContext(ctx, "UPDATE users SET balance=balance-$2::numeric,updated_at=NOW() WHERE id=$1 AND balance >= $2::numeric", user, delta.StringFixed(8))
 			if e != nil {
 				return e

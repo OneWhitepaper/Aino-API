@@ -378,8 +378,12 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
+	if p.APIKey != nil && p.APIKey.Funding != nil && p.APIKey.Funding.momoBudgetPayer &&
+		(cmd == nil || cmd.PersonalFundingReservationID == 0 || cmd.RequestID == "" || repo == nil) {
+		return false, ErrFundingUnavailable
+	}
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
-		if p.APIKey != nil && p.APIKey.Funding.HasReservation() {
+		if p.APIKey != nil && (p.APIKey.Funding.HasReservation() || p.APIKey.Funding == nil && IsMomoWorkspaceModelKey(p.APIKey)) {
 			return false, ErrFundingUnavailable
 		}
 		if p.SimpleModeKeyRateLimitOnly {

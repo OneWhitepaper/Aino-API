@@ -65,6 +65,7 @@
           </div>
         </template>
       </DataTable>
+      <MomoHostingAdmin />
     </div>
 
     <!-- Plan Edit Dialog -->
@@ -86,6 +87,7 @@ import type { SubscriptionPlan } from '@/types/payment'
 import type { AdminGroup } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import MomoHostingAdmin from '@/components/admin/payment/MomoHostingAdmin.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'

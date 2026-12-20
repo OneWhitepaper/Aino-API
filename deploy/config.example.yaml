@@ -182,6 +182,36 @@ mcp:
   # Environment / 环境变量: MCP_PUBLIC_URL
   public_url: ""
 
+momo:
+  # HTTPS is required except on loopback. Leave empty to disable MoMo workspaces.
+  # Environment: MOMO_FLEET_ORIGIN
+  fleet_origin: ""
+  # Shared only by OmniFlow and Fleet's POST /momo/workspace endpoint.
+  # Environment: MOMO_FLEET_TOKEN
+  fleet_token: ""
+  # Must match Fleet's workspace domain. Returned URLs must be exactly https://<slug>.<domain>.
+  # Environment: MOMO_WORKSPACE_DOMAIN
+  workspace_domain: ""
+  # Use this list instead of the three single-host settings. Capacity includes retained workspaces.
+  # Keep the original route as ID `legacy` when upgrading an existing single-host deployment.
+  fleet_hosts: []
+  # fleet_hosts:
+  #   - id: west
+  #     origin: https://fleet-west.example.com
+  #     token: ""
+  #     workspace_domain: west.workspaces.example.com
+  #     capacity: 20
+  #     drain: false
+  # Enabled OpenAI-compatible desktop chat option for MoMo runtimes.
+  # Environment: MOMO_MODEL_ID
+  model_id: ""
+  # Separate 32-byte unpadded base64url secret; keep stable across API instances.
+  # Environment: MOMO_MODEL_SIGNING_KEY
+  model_signing_key: ""
+  # Days in a one-time operator-granted hosting trial. Zero disables new grants.
+  # Environment: MOMO_TRIAL_DAYS
+  trial_days: 0
+
 # =============================================================================
 # Security Configuration
 # 安全配置

@@ -126,6 +126,7 @@ func provideCleanup(
 	scheduledTestRunner *service.ScheduledTestRunnerService,
 	backupSvc *service.BackupService,
 	paymentOrderExpiry *service.PaymentOrderExpiryService,
+	momoWorkspaceReconciler *service.MomoWorkspaceReconciler,
 	channelMonitorRunner *service.ChannelMonitorRunner,
 	channelMonitorV2Aggregator *service.ChannelMonitorV2Aggregator,
 	quotaFlusher *service.UserPlatformQuotaUsageFlusher,
@@ -386,6 +387,10 @@ func provideCleanup(
 				if paymentOrderExpiry != nil {
 					paymentOrderExpiry.Stop()
 				}
+				return nil
+			}},
+			{"MomoWorkspaceReconciler", func() error {
+				momoWorkspaceReconciler.Stop()
 				return nil
 			}},
 			{"ChannelMonitorV2Aggregator", func() error {

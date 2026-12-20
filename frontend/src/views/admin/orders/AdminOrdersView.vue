@@ -35,15 +35,19 @@
               {{ t('payment.admin.retry') }}
             </button>
             <template v-if="row.status === 'REFUND_REQUESTED'">
-              <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ creditedAmountSymbol }}{{ row.refund_amount.toFixed(2) }}</span>
+              <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ row.order_type === 'momo_hosting' ? paymentAmountSymbol(row) : creditedAmountSymbol }}{{ row.refund_amount.toFixed(2) }}</span>
               <button @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
                 <Icon name="check" size="sm" />
                 {{ t('payment.admin.approveRefund') }}
               </button>
             </template>
-            <button v-else-if="row.status === 'REFUND_FAILED'" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
+            <button v-else-if="row.status === 'REFUND_FAILED' && row.order_type !== 'momo_hosting'" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
               <Icon name="refresh" size="sm" />
               {{ t('payment.admin.retryRefund') }}
+            </button>
+            <button v-else-if="row.status === 'REFUND_PENDING' && row.manual_refund_confirmation" :disabled="refundConfirmationSubmitting" @click="openRefundConfirmation(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-orange-600 hover:bg-orange-50 disabled:opacity-60 dark:text-orange-400 dark:hover:bg-orange-900/20">
+              <Icon name="check" size="sm" />
+              {{ t('payment.admin.recordRefundConfirmation') }}
             </button>
             <button v-else-if="row.status === 'REFUND_PENDING'" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-orange-600 hover:bg-orange-50 disabled:opacity-60 dark:text-orange-400 dark:hover:bg-orange-900/20">
               <Icon name="refresh" size="sm" :class="refundQueryingIds.has(row.id) ? 'animate-spin' : ''" />
@@ -66,14 +70,14 @@
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</p><p class="font-mono text-sm font-medium text-gray-900 dark:text-white">#{{ selectedOrder.id }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><OrderStatusBadge :status="selectedOrder.status" /></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ creditedAmountSymbol }}{{ selectedOrder.amount.toFixed(2) }}</p></div>
+          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrder.order_type === 'momo_hosting' ? paymentAmountSymbol(selectedOrder) : creditedAmountSymbol }}{{ selectedOrder.amount.toFixed(2) }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ selectedOrder.pay_amount.toFixed(2) }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ t('payment.methods.' + selectedOrder.payment_type, selectedOrder.payment_type) }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.feeRate') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.fee_rate }}%</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.createdAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.created_at) }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.expiresAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.expires_at) }}</p></div>
           <div v-if="selectedOrder.paid_at"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.paidAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.paid_at) }}</p></div>
-          <div v-if="selectedOrder.refund_amount"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundAmount') }}</p><p class="text-sm font-medium text-red-600 dark:text-red-400">{{ creditedAmountSymbol }}{{ selectedOrder.refund_amount.toFixed(2) }}</p></div>
+          <div v-if="selectedOrder.refund_amount"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundAmount') }}</p><p class="text-sm font-medium text-red-600 dark:text-red-400">{{ selectedOrder.order_type === 'momo_hosting' ? paymentAmountSymbol(selectedOrder) : creditedAmountSymbol }}{{ selectedOrder.refund_amount.toFixed(2) }}</p></div>
           <div v-if="selectedOrder.refund_reason" class="col-span-2"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundReason') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.refund_reason }}</p></div>
           <!-- Refund request info -->
           <div v-if="selectedOrder.refund_requested_at" class="col-span-2 border-t border-gray-200 pt-3 dark:border-dark-600">
@@ -109,6 +113,70 @@
           </div>
         </div>
       </div>
+    </BaseDialog>
+
+    <BaseDialog
+      :show="!!refundConfirmationOrder"
+      :title="t('payment.admin.recordRefundConfirmation')"
+      :show-close-button="!refundConfirmationSubmitting"
+      @close="closeRefundConfirmation"
+    >
+      <form v-if="refundConfirmationOrder" id="momo-refund-confirm-form" class="space-y-4" @submit.prevent="handleRefundConfirmation">
+        <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('payment.admin.refundConfirmationInstructions') }}</p>
+        <dl class="grid gap-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-700 sm:grid-cols-2">
+          <div>
+            <dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundMerchantId') }}</dt>
+            <dd class="break-all font-medium text-gray-900 dark:text-white">{{ refundConfirmationOrder.manual_refund_confirmation?.merchant_id }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundMerchantOrder') }}</dt>
+            <dd class="break-all font-medium text-gray-900 dark:text-white">{{ refundConfirmationOrder.out_trade_no }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundMerchantTrade') }}</dt>
+            <dd class="break-all font-medium text-gray-900 dark:text-white">{{ refundConfirmationOrder.payment_trade_no }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundExpectedAmount') }}</dt>
+            <dd class="font-medium tabular-nums text-gray-900 dark:text-white">CNY {{ refundConfirmationOrder.pay_amount.toFixed(2) }}</dd>
+          </div>
+        </dl>
+        <div>
+          <label for="momo-refund-confirm-amount" class="input-label">{{ t('payment.admin.refundObservedAmount') }}</label>
+          <input
+            id="momo-refund-confirm-amount"
+            v-model="refundConfirmation.amount"
+            class="input"
+            type="text"
+            inputmode="decimal"
+            maxlength="12"
+            required
+            :aria-invalid="!!refundConfirmation.amount.trim() && !refundConfirmationAmountMatches"
+            :aria-describedby="refundConfirmation.amount.trim() && !refundConfirmationAmountMatches ? 'momo-refund-confirm-amount-error' : undefined"
+          />
+          <p v-if="refundConfirmation.amount.trim() && !refundConfirmationAmountMatches" id="momo-refund-confirm-amount-error" class="mt-1 text-sm text-red-600 dark:text-red-400">
+            {{ t('payment.admin.refundObservedAmountMismatch') }}
+          </p>
+        </div>
+        <div>
+          <label for="momo-refund-confirm-reference" class="input-label">{{ t('payment.admin.refundReceiptReference') }}</label>
+          <input id="momo-refund-confirm-reference" v-model="refundConfirmation.reference" class="input" type="text" maxlength="80" required aria-describedby="momo-refund-confirm-reference-hint" />
+          <p id="momo-refund-confirm-reference-hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundReceiptReferenceHint') }}</p>
+        </div>
+        <div>
+          <label for="momo-refund-confirm-note" class="input-label">{{ t('payment.admin.refundConfirmationNote') }}</label>
+          <textarea id="momo-refund-confirm-note" v-model="refundConfirmation.note" class="input" rows="3" maxlength="400" required aria-describedby="momo-refund-confirm-note-hint" />
+          <p id="momo-refund-confirm-note-hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundConfirmationNoteHint') }}</p>
+        </div>
+        <label for="momo-refund-confirm-attestation" class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <input id="momo-refund-confirm-attestation" v-model="refundConfirmation.confirmed" class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-primary-600 focus:ring-primary-500" type="checkbox" required />
+          {{ t('payment.admin.refundConfirmationAttestation') }}
+        </label>
+      </form>
+      <template #footer>
+        <button type="button" class="btn btn-secondary" :disabled="refundConfirmationSubmitting" @click="closeRefundConfirmation">{{ t('common.cancel') }}</button>
+        <button type="submit" form="momo-refund-confirm-form" class="btn btn-primary" :disabled="!refundConfirmationReady || refundConfirmationSubmitting">{{ t('payment.admin.recordRefundConfirmation') }}</button>
+      </template>
     </BaseDialog>
 
     <AdminRefundDialog :show="showRefundDialog" :order="selectedOrder" :submitting="refundSubmitting" :require-force="refundRequireForce" :warning="refundWarning" @confirm="handleRefund" @cancel="closeRefundDialog" />
@@ -156,6 +224,19 @@ const refundSubmitting = ref(false)
 const refundRequireForce = ref(false)
 const refundWarning = ref('')
 const refundQueryingIds = ref(new Set<number>())
+const refundConfirmationOrder = ref<PaymentOrder | null>(null)
+const refundConfirmationSubmitting = ref(false)
+const refundConfirmation = reactive({ amount: '', reference: '', note: '', confirmed: false })
+const refundConfirmationAmountMatches = computed(() => {
+  const order = refundConfirmationOrder.value
+  const amount = refundConfirmation.amount.trim()
+  return !!order && /^\d{1,9}(\.\d{1,2})?$/.test(amount) && Number(amount) === Number(order.pay_amount.toFixed(2))
+})
+const refundConfirmationReady = computed(() =>
+  refundConfirmationAmountMatches.value &&
+  /^[A-Za-z0-9][A-Za-z0-9._-]{2,79}$/.test(refundConfirmation.reference.trim()) &&
+  !!refundConfirmation.note.trim() && refundConfirmation.confirmed,
+)
 const orderAuditLogs = ref<AuditLog[]>([])
 const creditedAmountSymbol = currencySymbol('USD')
 
@@ -213,6 +294,7 @@ const orderTypeFilterOptions = computed(() => [
   { value: '', label: t('payment.admin.allOrderTypes') },
   { value: 'balance', label: t('payment.admin.balanceOrder') },
   { value: 'subscription', label: t('payment.admin.subscriptionOrder') },
+  { value: 'momo_hosting', label: t('payment.hosting.title') },
 ])
 
 async function showOrderDetail(order: PaymentOrder) {
@@ -265,7 +347,7 @@ async function handleRefund(data: { amount: number; reason: string; deduct_balan
       loadOrders()
       return
     }
-    if (isRefundPendingWarning(res.data.warning)) {
+    if (res.data.pending || isRefundPendingWarning(res.data.warning)) {
       appStore.showSuccess(t('payment.admin.refundPending'))
       closeRefundDialog()
       loadOrders()
@@ -284,13 +366,55 @@ async function handleRefund(data: { amount: number; reason: string; deduct_balan
   finally { refundSubmitting.value = false }
 }
 
+function openRefundConfirmation(order: PaymentOrder) {
+  refundConfirmation.amount = ''
+  refundConfirmation.reference = ''
+  refundConfirmation.note = ''
+  refundConfirmation.confirmed = false
+  refundConfirmationOrder.value = order
+}
+
+function closeRefundConfirmation() {
+  if (!refundConfirmationSubmitting.value) refundConfirmationOrder.value = null
+}
+
+async function handleRefundConfirmation() {
+  const order = refundConfirmationOrder.value
+  const merchantId = order?.manual_refund_confirmation?.merchant_id
+  const merchantTrade = order?.payment_trade_no
+  if (!order || !merchantId || !merchantTrade || !refundConfirmationReady.value || refundConfirmationSubmitting.value) return
+  refundConfirmationSubmitting.value = true
+  try {
+    const res = await adminPaymentAPI.confirmMomoHostingRefund(order.id, {
+      merchant_order: order.out_trade_no,
+      merchant_id: merchantId,
+      merchant_trade: merchantTrade,
+      amount: refundConfirmation.amount.trim(),
+      reference: refundConfirmation.reference.trim(),
+      note: refundConfirmation.note.trim(),
+      confirmed: true,
+    })
+    if (res.data.success) {
+      refundConfirmationOrder.value = null
+      appStore.showSuccess(t('payment.admin.refundConfirmationSaved'))
+      await loadOrders()
+    } else {
+      appStore.showError(res.data.warning || t('common.error'))
+    }
+  } catch (err: unknown) {
+    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+  } finally {
+    refundConfirmationSubmitting.value = false
+  }
+}
+
 async function handleQueryRefund(order: PaymentOrder) {
   refundQueryingIds.value = new Set(refundQueryingIds.value).add(order.id)
   try {
     const res = await adminPaymentAPI.queryRefund(order.id)
     if (res.data.success) {
       appStore.showSuccess(t('payment.admin.refundSuccess'))
-    } else if (isRefundPendingWarning(res.data.warning)) {
+    } else if (res.data.pending || isRefundPendingWarning(res.data.warning)) {
       appStore.showSuccess(t('payment.admin.refundPending'))
     } else {
       appStore.showError(res.data.warning || t('common.error'))

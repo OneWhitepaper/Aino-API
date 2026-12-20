@@ -1,10 +1,19 @@
 package service
 
 import (
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
+
+const RoleMomoWorkspacePayer = "momo_workspace_payer"
+
+const momoWorkspacePayerEmailDomain = "@workspace.invalid"
+
+func isMomoWorkspacePayerEmail(email string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(email)), momoWorkspacePayerEmailDomain)
+}
 
 type User struct {
 	ID             int64
@@ -73,6 +82,10 @@ type User struct {
 
 func (u *User) IsAdmin() bool {
 	return u.Role == RoleAdmin
+}
+
+func (u *User) IsWorkspacePayer() bool {
+	return u != nil && (u.Role == RoleMomoWorkspacePayer || isMomoWorkspacePayerEmail(u.Email))
 }
 
 func (u *User) IsActive() bool {

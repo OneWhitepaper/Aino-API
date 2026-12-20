@@ -9,7 +9,10 @@ import type {
   PaymentOrder,
   PaymentChannel,
   SubscriptionPlan,
-  ProviderInstance
+  ProviderInstance,
+  MomoHostingInfo,
+  MomoHostingPlan,
+  MomoHostingPlanInput
 } from '@/types/payment'
 import type { BasePaginationResponse } from '@/types'
 
@@ -55,13 +58,36 @@ export interface UpdatePaymentConfigRequest {
 
 export interface RefundResult {
   success: boolean
+  pending?: boolean
   warning?: string
   require_force?: boolean
   balance_deducted?: number
   subscription_days_deducted?: number
 }
 
+export interface MomoHostingRefundConfirmationRequest {
+  merchant_order: string
+  merchant_id: string
+  merchant_trade: string
+  amount: string
+  reference: string
+  note: string
+  confirmed: true
+}
+
 export const adminPaymentAPI = {
+  getMomoHosting(params?: { user_id?: number; before_id?: number }) {
+    return apiClient.get<MomoHostingInfo>('/admin/payment/momo-hosting', { params })
+  },
+
+  publishMomoHostingPlan(data: MomoHostingPlanInput) {
+    return apiClient.post<MomoHostingPlan>('/admin/payment/momo-hosting/plans', data)
+  },
+
+  retireMomoHostingPlan(id: number) {
+    return apiClient.delete(`/admin/payment/momo-hosting/plans/${id}`)
+  },
+
   // ==================== Config ====================
 
   /** Get payment configuration (admin view) */
@@ -123,6 +149,10 @@ export const adminPaymentAPI = {
   /** Query and finalize a pending refund */
   queryRefund(id: number) {
     return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund/query`)
+  },
+
+  confirmMomoHostingRefund(id: number, data: MomoHostingRefundConfirmationRequest) {
+    return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund/confirm`, data)
   },
 
   // ==================== Channels ====================

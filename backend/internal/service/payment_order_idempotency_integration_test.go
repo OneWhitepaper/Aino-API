@@ -37,18 +37,21 @@ import (
 )
 
 type paymentIdempotencyRig struct {
-	client          *dbent.Client
-	payments        *service.PaymentService
-	router          *gin.Engine
-	userID          int64
-	creates         atomic.Int64
-	queries         atomic.Int64
-	loseResponse    atomic.Bool
-	merchantOrders  sync.Map
-	db              *sql.DB
-	cfg             *service.PaymentConfigService
-	timeoutResponse atomic.Bool
-	queryReply      func(http.ResponseWriter, *http.Request)
+	client             *dbent.Client
+	payments           *service.PaymentService
+	router             *gin.Engine
+	userID             int64
+	creates            atomic.Int64
+	queries            atomic.Int64
+	refunds            atomic.Int64
+	loseResponse       atomic.Bool
+	loseRefundResponse atomic.Bool
+	merchantOrders     sync.Map
+	merchantRefunds    sync.Map
+	db                 *sql.DB
+	cfg                *service.PaymentConfigService
+	timeoutResponse    atomic.Bool
+	queryReply         func(http.ResponseWriter, *http.Request)
 }
 
 func newPaymentIdempotencyRig(t *testing.T) *paymentIdempotencyRig {
@@ -68,6 +71,16 @@ func newPaymentIdempotencyRig(t *testing.T) *paymentIdempotencyRig {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		_ = req.ParseForm()
 		merchant := req.Form.Get("out_trade_no")
+		if req.URL.Path == "/api.php" && req.URL.Query().Get("act") == "refund" {
+			r.refunds.Add(1)
+			r.merchantRefunds.Store(merchant, req.Form.Get("money"))
+			if r.loseRefundResponse.Load() {
+				dropMerchantResponse(w)
+				return
+			}
+			_, _ = w.Write([]byte(`{"code":1}`))
+			return
+		}
 		if req.URL.Path == "/api.php" {
 			r.queries.Add(1)
 			if _, ok := r.merchantOrders.Load(merchant); !ok {
@@ -87,10 +100,7 @@ func newPaymentIdempotencyRig(t *testing.T) *paymentIdempotencyRig {
 			return
 		}
 		if r.loseResponse.Load() {
-			conn, _, err := w.(http.Hijacker).Hijack()
-			if err == nil {
-				_ = conn.Close()
-			}
+			dropMerchantResponse(w)
 			return
 		}
 		_, _ = w.Write([]byte(`{"code":1,"trade_no":"fixture","qrcode":"weixin://fixture","payurl":"https://attacker.invalid/checkout"}`))
@@ -113,6 +123,13 @@ func newPaymentIdempotencyRig(t *testing.T) *paymentIdempotencyRig {
 	r.cfg = service.NewPaymentConfigService(client, settings, nil)
 	r.restart()
 	return r
+}
+
+func dropMerchantResponse(w http.ResponseWriter) {
+	conn, _, err := w.(http.Hijacker).Hijack()
+	if err == nil {
+		_ = conn.Close()
+	}
 }
 
 func (r *paymentIdempotencyRig) restart() {

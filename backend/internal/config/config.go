@@ -72,6 +72,7 @@ type Config struct {
 	Log                     LogConfig                     `mapstructure:"log"`
 	CORS                    CORSConfig                    `mapstructure:"cors"`
 	MCP                     MCPConfig                     `mapstructure:"mcp"`
+	Momo                    MomoConfig                    `mapstructure:"momo"`
 	Security                SecurityConfig                `mapstructure:"security"`
 	Billing                 BillingConfig                 `mapstructure:"billing"`
 	Turnstile               TurnstileConfig               `mapstructure:"turnstile"`
@@ -2294,6 +2295,12 @@ func setDefaults() {
 	viper.SetDefault("cors.allowed_origins", []string{})
 	viper.SetDefault("cors.allow_credentials", true)
 	viper.SetDefault("mcp.public_url", "")
+	viper.SetDefault("momo.fleet_origin", "")
+	viper.SetDefault("momo.fleet_token", "")
+	viper.SetDefault("momo.workspace_domain", "")
+	viper.SetDefault("momo.model_id", "")
+	viper.SetDefault("momo.model_signing_key", "")
+	viper.SetDefault("momo.trial_days", 0)
 
 	// WebAuthn / Passkeys are opt-in because every deployment must explicitly
 	// declare its relying-party domain and trusted browser origins.
@@ -3109,6 +3116,9 @@ func (c *Config) Validate() error {
 	}
 
 	if err := c.MCP.Validate(); err != nil {
+		return err
+	}
+	if err := c.Momo.Validate(); err != nil {
 		return err
 	}
 	if strings.TrimSpace(c.Server.FrontendURL) != "" {

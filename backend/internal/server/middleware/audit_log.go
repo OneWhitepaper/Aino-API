@@ -111,16 +111,20 @@ func truncateAuditExtraString(value string, limit int) string {
 
 // auditSensitiveReads 需要审计的敏感 GET 读取（method+FullPath → 动作名）。
 var auditSensitiveReads = map[string]string{
-	"GET /api/v1/admin/diagnostics/:id":           "admin.diagnostics.read",
-	"GET /api/v1/admin/accounts/data":             "admin.accounts.export",
-	"GET /api/v1/admin/proxies/data":              "admin.proxies.export",
-	"GET /api/v1/admin/redeem-codes/export":       "admin.redeem_codes.export",
-	"GET /api/v1/admin/backups/:id/download-url":  "admin.backups.download",
-	"GET /api/v1/admin/settings/admin-api-key":    "admin.admin_api_key.read",
-	"GET /api/v1/admin/users/:id/api-keys":        "admin.users.api_keys.read",
-	"GET /api/v1/admin/groups/:id/api-keys":       "admin.groups.api_keys.read",
-	"GET /api/v1/admin/backups/s3-config":         "admin.backups.s3_config.read",
-	"GET /api/v1/admin/data-management/s3/config": "admin.data_management.s3_config.read",
+	"GET /api/v1/admin/users/:id/momo-contracts":                  "admin.momo_contracts.read",
+	"GET /api/v1/admin/users/:id/momo-model-charges":              "admin.momo_model_charges.read",
+	"GET /api/v1/momo/organizations/:organization_id/billing.csv": "momo.organization.billing.export",
+	"GET /api/v1/admin/diagnostics/:id":                           "admin.diagnostics.read",
+	"GET /api/v1/admin/accounts/data":                             "admin.accounts.export",
+	"GET /api/v1/admin/proxies/data":                              "admin.proxies.export",
+	"GET /api/v1/admin/redeem-codes/export":                       "admin.redeem_codes.export",
+	"GET /api/v1/admin/backups/:id/download-url":                  "admin.backups.download",
+	"GET /api/v1/admin/settings/admin-api-key":                    "admin.admin_api_key.read",
+	"GET /api/v1/admin/users/:id/momo-workspace":                  "admin.momo_workspace.read",
+	"GET /api/v1/admin/users/:id/api-keys":                        "admin.users.api_keys.read",
+	"GET /api/v1/admin/groups/:id/api-keys":                       "admin.groups.api_keys.read",
+	"GET /api/v1/admin/backups/s3-config":                         "admin.backups.s3_config.read",
+	"GET /api/v1/admin/data-management/s3/config":                 "admin.data_management.s3_config.read",
 }
 
 // auditActionOverrides 变更类请求的动作名精确映射（未命中时自动推导）。
@@ -150,6 +154,8 @@ var auditActionOverrides = map[string]string{
 // auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。
 // 这类 body 的凭证内嵌在普通字符串值里，键级脱敏无法覆盖，整体不入库。
 var auditBodyOmittedRoutes = map[string]struct{}{
+	"POST /api/v1/admin/payment/orders/:id/refund/confirm":      {},
+	"POST /api/v1/momo/session/authorize":                       {},
 	"POST /api/v1/iq-tests":                                     {},
 	"POST /api/v1/iq-tests/models":                              {},
 	"POST /api/v1/auth/passkey/login/finish":                    {},

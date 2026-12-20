@@ -55,6 +55,13 @@ type paymentOrderAmounts struct {
 	currency string
 }
 
+func resolveCheckoutAmounts(req CreateOrderRequest, cfg *PaymentConfig, plan *dbent.SubscriptionPlan, hosting *MomoHostingPlan, currency string) (*paymentOrderAmounts, error) {
+	if hosting != nil {
+		return momoHostingOrderAmounts(hosting, currency)
+	}
+	return resolvePaymentOrderAmounts(req, cfg, plan, currency)
+}
+
 func resolvePaymentOrderAmounts(req CreateOrderRequest, cfg *PaymentConfig, plan *dbent.SubscriptionPlan, currency string) (*paymentOrderAmounts, error) {
 	if math.IsNaN(cfg.RechargeFeeRate) || math.IsInf(cfg.RechargeFeeRate, 0) || cfg.RechargeFeeRate < 0 || cfg.RechargeFeeRate > 100 {
 		return nil, infraerrors.ServiceUnavailable("INVALID_RECHARGE_FEE_RATE", "invalid recharge fee configuration")

@@ -473,9 +473,11 @@ const grokTestModeOptions = computed(() => [
   { value: 'realtime', label: t('admin.accounts.grok.testModeRealtime') }
 ])
 const prioritizedGeminiModels = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash-preview', 'gemini-3-pro-preview', 'gemini-2.0-flash']
+const geminiImageTestModelAliases = new Set(['nano-banana-2', 'nano-banana-2.1', 'nano-banana-pro'])
 const supportsGeminiImageTest = computed(() => {
-  const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gemini-') || !modelID.includes('-image')) return false
+  const modelID = selectedModelId.value.toLowerCase().replace(/^models\//, '')
+  const isImageModel = (modelID.startsWith('gemini-') && modelID.includes('-image')) || geminiImageTestModelAliases.has(modelID)
+  if (!isImageModel) return false
 
   return props.account?.platform === 'gemini' || props.account?.platform === 'antigravity'
 })

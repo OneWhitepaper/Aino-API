@@ -210,7 +210,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	if err != nil {
 		return nil, nil, infraerrors.NotFound("NOT_FOUND", "order not found")
 	}
-	// REFUND_PENDING 只能通过 QueryAndFinalizeRefund 收敛：重新发起会重复扣减并向网关重复退款。
+	// Never resend a pending refund: the provider may already have paid it.
 	ok := []string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}
 	if !psSliceContains(ok, o.Status) {
 		return nil, nil, infraerrors.BadRequest("INVALID_STATUS", "order status does not allow refund")
@@ -233,6 +233,18 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	}
 	if amt <= 0 {
 		amt = o.Amount
+	}
+	if o.OrderType == payment.OrderTypeMomoHosting {
+		if o.Status != OrderStatusCompleted {
+			return nil, nil, infraerrors.Conflict("MOMO_HOSTING_REFUND_REQUIRES_REVIEW", "review the original hosting refund with the payment provider")
+		}
+		if amt != o.Amount {
+			return nil, nil, errMomoHostingPartial
+		}
+		if strings.TrimSpace(o.PaymentTradeNo) == "" {
+			return nil, nil, infraerrors.Conflict("MOMO_HOSTING_REFUND_TRADE_MISSING", "the original hosting payment has no provider trade reference")
+		}
+		deduct = false
 	}
 	orderCurrency := PaymentOrderCurrency(o)
 	if amt-o.Amount > paymentAmountToleranceForCurrency(orderCurrency) {
@@ -305,6 +317,9 @@ func (s *PaymentService) invalidateRefundBalanceCache(ctx context.Context, userI
 }
 
 func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
+	if p.Order.OrderType == payment.OrderTypeMomoHosting {
+		return s.executeMomoHostingRefund(ctx, p)
+	}
 	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusIn(OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed)).SetStatus(OrderStatusRefunding).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("lock: %w", err)
@@ -376,12 +391,16 @@ func (s *PaymentService) gwRefund(ctx context.Context, p *RefundPlan) (*payment.
 		return nil, err
 	}
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
-	resp, err := prov.Refund(ctx, payment.RefundRequest{
+	refundReq := payment.RefundRequest{
 		TradeNo: p.Order.PaymentTradeNo,
 		OrderID: p.Order.OutTradeNo,
 		Amount:  formatGatewayRefundAmount(p.GatewayAmount, p.Order),
 		Reason:  p.Reason,
-	})
+	}
+	if p.Order.OrderType == payment.OrderTypeMomoHosting {
+		refundReq.RequestID = momoHostingRefundRequestID(p.Order)
+	}
+	resp, err := prov.Refund(ctx, refundReq)
 	finishProviderCall()
 	if err != nil {
 		if resp != nil && strings.TrimSpace(resp.Status) == payment.ProviderStatusPending {
@@ -433,6 +452,9 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 	if err != nil {
 		return nil, infraerrors.NotFound("NOT_FOUND", "order not found")
 	}
+	if o.OrderType == payment.OrderTypeMomoHosting && o.Status == OrderStatusRefunded {
+		return &RefundResult{Success: true}, nil
+	}
 	if o.Status != OrderStatusRefundPending {
 		return nil, infraerrors.BadRequest("INVALID_STATUS", "only refund pending orders can be finalized")
 	}
@@ -482,7 +504,7 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 		return s.finalizePendingRefundSuccess(ctx, plan)
 	case payment.ProviderStatusPending:
 		s.writeAuditLog(ctx, oid, "REFUND_QUERY_PENDING", "admin", map[string]any{"refundID": resp.RefundID})
-		return &RefundResult{Success: false, Warning: "gateway refund is still pending confirmation"}, nil
+		return &RefundResult{Pending: true, Warning: "gateway refund is still pending confirmation"}, nil
 	default:
 		return s.finalizeRefundFailed(ctx, plan, fmt.Errorf("payment refund returned unknown status: %s", strings.TrimSpace(resp.Status)))
 	}
@@ -499,6 +521,11 @@ func (s *PaymentService) finalizePendingRefundSuccess(ctx context.Context, p *Re
 		}
 	}()
 	txCtx := dbent.NewTxContext(ctx, tx)
+	if p.Order.OrderType == payment.OrderTypeMomoHosting {
+		if err = lockMomoHostingAccount(txCtx, tx, p.Order.UserID); err != nil {
+			return nil, err
+		}
+	}
 
 	claimed, err := tx.PaymentOrder.Update().
 		Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusEQ(OrderStatusRefundPending)).
@@ -517,6 +544,11 @@ func (s *PaymentService) finalizePendingRefundSuccess(ctx context.Context, p *Re
 	result, err := s.markRefundOkTx(txCtx, tx.Client(), p)
 	if err != nil {
 		return nil, err
+	}
+	if confirmation := p.momoHostingConfirmation; confirmation != nil {
+		if err := writePaymentAuditLogTx(txCtx, tx.Client(), p.OrderID, "MOMO_HOSTING_REFUND_CONFIRMED", confirmation.operator, confirmation.detail); err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit refund finalization: %w", err)
@@ -672,6 +704,10 @@ func (s *PaymentService) returnHeldRefundDeduction(ctx context.Context, p *Refun
 }
 
 func createPaymentAuditLogTx(ctx context.Context, client *dbent.Client, oid int64, action string, detail map[string]any) error {
+	return writePaymentAuditLogTx(ctx, client, oid, action, "admin", detail)
+}
+
+func writePaymentAuditLogTx(ctx context.Context, client *dbent.Client, oid int64, action, operator string, detail map[string]any) error {
 	raw, err := json.Marshal(detail)
 	if err != nil {
 		return fmt.Errorf("marshal %s audit: %w", action, err)
@@ -680,7 +716,7 @@ func createPaymentAuditLogTx(ctx context.Context, client *dbent.Client, oid int6
 		SetOrderID(strconv.FormatInt(oid, 10)).
 		SetAction(action).
 		SetDetail(string(raw)).
-		SetOperator("admin").
+		SetOperator(operator).
 		Save(ctx); err != nil {
 		return fmt.Errorf("write %s audit: %w", action, err)
 	}
@@ -777,6 +813,15 @@ func (s *PaymentService) markRefundOk(ctx context.Context, p *RefundPlan) (*Refu
 }
 
 func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Client, p *RefundPlan) (*RefundResult, error) {
+	if p.Order.OrderType == payment.OrderTypeMomoHosting {
+		count, err := insertMomoHostingLedgerEvent(ctx, client, p.OrderID, "refund")
+		if err != nil {
+			return nil, err
+		}
+		if count != 1 {
+			return nil, errors.New("hosting refund has no matching purchase")
+		}
+	}
 	fs := OrderStatusRefunded
 	if p.RefundAmount < p.Order.Amount {
 		fs = OrderStatusPartiallyRefunded
@@ -853,7 +898,7 @@ func (s *PaymentService) markRefundPending(ctx context.Context, p *RefundPlan, r
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit mark refund pending: %w", err)
 	}
-	return &RefundResult{Success: false, Warning: "gateway refund is pending confirmation"}, nil
+	return &RefundResult{Pending: true, Warning: "gateway refund is pending confirmation"}, nil
 }
 
 func refundResponseID(resp *payment.RefundResponse) string {

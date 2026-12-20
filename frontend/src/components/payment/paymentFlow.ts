@@ -81,6 +81,7 @@ export interface BuildCreateOrderPayloadInput {
   paymentType: string
   orderType: OrderType
   planId?: number
+  clientOrderId?: string
   origin?: string
   isMobile: boolean
   isWechatBrowser: boolean
@@ -127,7 +128,7 @@ export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): Cr
     ? false
     : input.isMobile
   const payload: CreateOrderRequest = {
-    amount: input.amount,
+    ...(input.orderType === 'momo_hosting' ? { client_order_id: input.clientOrderId } : { amount: input.amount }),
     payment_type: visibleMethod,
     order_type: input.orderType,
     is_mobile: effectiveMobile,
@@ -324,7 +325,7 @@ export function readPaymentRecoverySnapshot(
       countryCode: parsed.countryCode || '',
       paymentEnv: parsed.paymentEnv || '',
       payAmount: parsed.payAmount,
-      orderType: parsed.orderType === 'subscription' ? 'subscription' : 'balance',
+      orderType: parsed.orderType === 'subscription' || parsed.orderType === 'momo_hosting' ? parsed.orderType : 'balance',
       paymentMode: parsed.paymentMode,
       resumeToken: parsed.resumeToken,
       alipayMobilePrecreateDeepLink: parsed.alipayMobilePrecreateDeepLink === true,

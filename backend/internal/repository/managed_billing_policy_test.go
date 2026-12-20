@@ -3,6 +3,7 @@ package repository
 import (
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -17,10 +18,12 @@ func TestBalanceOnlyPersonalReservationUsesPersistedKeyConsent(t *testing.T) {
 	mock.ExpectQuery("SELECT user_id,billing_policy,desktop_managed FROM api_keys").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"user_id", "billing_policy", "desktop_managed"}).AddRow(22, "balance_only", true))
 	mock.ExpectQuery("SELECT subscription_type FROM groups").WithArgs(int64(3)).WillReturnRows(sqlmock.NewRows([]string{"subscription_type"}).AddRow("standard"))
 	mock.ExpectQuery("SELECT id FROM users").WithArgs(int64(22)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(22))
+	createdAt := time.Now().UTC()
+	mock.ExpectQuery(`SELECT clock_timestamp\(\), EXISTS\(SELECT 1 FROM momo_organizations`).WithArgs(int64(22)).WillReturnRows(sqlmock.NewRows([]string{"created_at", "exists"}).AddRow(createdAt, false))
 	mock.ExpectQuery("SELECT EXISTS.*personal_funding_reservations").WithArgs(int64(22)).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery("SELECT id,request_id.*personal_funding_reservations").WithArgs("policy-fixture", int64(7)).WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("UPDATE users SET balance=balance").WithArgs(int64(22), "2.00000000").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery("INSERT INTO personal_funding_reservations").WithArgs("policy-fixture", int64(7), int64(22), "personal_balance", nil, "2.00000000", nil, nil, nil).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(9))
+	mock.ExpectQuery("INSERT INTO personal_funding_reservations").WithArgs("policy-fixture", int64(7), int64(22), "personal_balance", nil, "2.00000000", nil, nil, nil, createdAt).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(9))
 	mock.ExpectCommit()
 	repo := &teamFundingRepository{db: db}
 	hold, err := repo.ReservePersonalFunding(t.Context(), &service.PersonalFundingReserveCommand{RequestID: "policy-fixture", APIKeyID: 7, MemberUserID: 22, GroupID: 3, Source: "personal_balance", Amount: "2"})

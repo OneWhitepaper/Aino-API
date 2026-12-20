@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -14,10 +15,11 @@ import (
 )
 
 func apiKeyCredentialPredicate(secret string) predicate.APIKey {
-	return apikey.Or(
-		apikey.And(apikey.KeyEQ(secret), apikey.KeyHashTypeEQ("")),
-		apikey.And(apikey.KeyEQ(service.HashDesktopDeviceSecret(secret)), apikey.KeyHashTypeEQ("sha256"), apikey.DesktopCredentialTypeEQ(service.DesktopCredentialTypeDevice)),
-	)
+	device := apikey.And(apikey.KeyEQ(service.HashDesktopDeviceSecret(secret)), apikey.KeyHashTypeEQ("sha256"), apikey.DesktopCredentialTypeEQ(service.DesktopCredentialTypeDevice))
+	if strings.HasPrefix(secret, service.MomoModelKeyPrefix) {
+		return device
+	}
+	return apikey.Or(apikey.And(apikey.KeyEQ(secret), apikey.KeyHashTypeEQ("")), device)
 }
 
 func NewDesktopDeviceKeyRepository(client *dbent.Client) service.DesktopDeviceKeyRepository {
@@ -104,6 +106,9 @@ func (r *apiKeyRepository) EnsureDeviceKey(ctx context.Context, candidate *servi
 	}
 	candidate.DesktopApp = app
 	candidate.Name = service.DesktopAppKeyName(app)
+	if service.IsMomoWorkspaceModelKey(candidate) {
+		candidate.Name = "MoMo workspace"
+	}
 	row, err := tx.APIKey.Query().Where(deviceIdentityScope(candidate.UserID, candidate.DesktopDeviceID)...).ForUpdate().Only(mixins.SkipSoftDelete(ctx))
 	if dbent.IsNotFound(err) {
 		if rotate || reauthorize {

@@ -41,7 +41,11 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 	return apiKeyAuthWithDeviceRouting(apiKeyService, subscriptionService, cfg, nil, nil)
 }
 
-func apiKeyAuthWithDeviceRouting(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config, models desktopModelRouter, tasks *service.ImageTaskService) gin.HandlerFunc {
+func apiKeyAuthWithDeviceRouting(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config, models desktopModelRouter, tasks *service.ImageTaskService, momo ...momoModelAccess) gin.HandlerFunc {
+	var workspaceAccess momoModelAccess
+	if len(momo) > 0 {
+		workspaceAccess = momo[0]
+	}
 	return func(c *gin.Context) {
 		// ── 1. 提取 API Key ──────────────────────────────────────────
 		if rejectInvalidAuthAbuse(c, apiKeyService) {
@@ -127,7 +131,7 @@ func apiKeyAuthWithDeviceRouting(apiKeyService *service.APIKeyService, subscript
 			return
 		}
 
-		if !enforceDesktopCredential(c, apiKeyService, apiKey) {
+		if !enforceMomoModel(c, apiKey, workspaceAccess) || !enforceDesktopCredential(c, apiKeyService, apiKey) {
 			return
 		}
 
@@ -220,7 +224,7 @@ func apiKeyAuthWithDeviceRouting(apiKeyService *service.APIKeyService, subscript
 		if !skipBilling {
 			fundedKey, fundedSub, fundingErr := resolveRequestFunding(c, apiKeyService, apiKey)
 			if fundingErr != nil {
-				AbortWithError(c, infraerrors.Code(fundingErr), infraerrors.Reason(fundingErr), infraerrors.Message(fundingErr))
+				abortRequestFundingError(c, apiKey, fundingErr)
 				return
 			}
 			apiKey = fundedKey

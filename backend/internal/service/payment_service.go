@@ -143,11 +143,13 @@ type RefundPlan struct {
 	SubDaysToDeduct int
 	SubscriptionID  int64
 	// deductionHeld 表示扣减已在进入 REFUND_PENDING 前执行并保留，终态收敛时不再重复扣减。
-	deductionHeld bool
+	deductionHeld           bool
+	momoHostingConfirmation *momoHostingRefundConfirmation
 }
 
 type RefundResult struct {
 	Success         bool    `json:"success"`
+	Pending         bool    `json:"pending,omitempty"`
 	Warning         string  `json:"warning,omitempty"`
 	RequireForce    bool    `json:"require_force,omitempty"`
 	BalanceDeducted float64 `json:"balance_deducted,omitempty"`

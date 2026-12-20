@@ -68,6 +68,9 @@ func ProvideSchedulerCache(rdb *redis.Client, cfg *config.Config) service.Schedu
 
 // ProviderSet is the Wire provider set for all repositories
 var ProviderSet = wire.NewSet(
+	NewMomoWorkspaceRepository,
+	wire.Bind(new(service.MomoWorkspaceRepository), new(*MomoWorkspaceRepository)),
+	wire.Bind(new(service.MomoSessionRepository), new(*MomoWorkspaceRepository)),
 	NewTeamFundingRepository,
 	ProvideIQRadarSource,
 	NewIQTestRepository,

@@ -24,6 +24,10 @@ func RegisterAuthRoutes(
 ) {
 	// 创建速率限制器
 	rateLimiter := middleware.NewRateLimiter(redisClient)
+	registerMomoWorkspaceVerificationRoute(v1, h.MomoWorkspace,
+		servermiddleware.BackendModeAuthGuard(settingService), gin.HandlerFunc(auditLog),
+		rateLimiter.LimitWithOptions("momo-workspace-verify", 60, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose}),
+	)
 
 	// 公开接口
 	auth := v1.Group("/auth")

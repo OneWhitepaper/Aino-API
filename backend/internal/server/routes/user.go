@@ -25,6 +25,7 @@ func RegisterUserRoutes(
 	// 用户管理面变更类操作入审计（含 TOTP 启用/禁用、step-up 验证、密码修改等安全事件）
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	{
+		registerMomoWorkspaceRoutes(authenticated, h.MomoWorkspace, panelRateLimiter.Heavy())
 		authenticated.GET("/contact", h.Setting.GetContactPage)
 		authenticated.GET("/iq-radar", h.IQRadar.Get)
 		iqTests := authenticated.Group("/iq-tests")

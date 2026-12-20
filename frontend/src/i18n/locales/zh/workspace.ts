@@ -13,6 +13,12 @@ export default {
     profileTitle: '账户设置', profileDescription: '管理个人资料、登录方式与账户安全。', basics: '基本资料', bindings: '登录绑定', security: '安全设置', notifications: '余额提醒', securityHint: '管理密码、双因素认证和免密码登录。',
   },
   workspace: {
+    momoDescription: '在你的专属工作区使用 MoMo bot，继续使用现有 Aino 账户和余额。',
+    momoOpen: '进入 MoMo bot',
+    momoOpening: '正在打开 MoMo bot…',
+    momoUnavailable: '工作区已停用',
+    momoSuspended: '你的工作区已停用，请联系支持人员恢复访问。',
+    momoError: '暂时无法打开 MoMo bot，请重试或联系支持人员。',
     overview: '工作台',
     userWorkspace: '用户工作台',
     adminWorkspace: '管理后台',

@@ -1,0 +1,27 @@
+# MoMo bot customer entry
+
+The existing authenticated Aino dashboard can show an **Open MoMo bot** card. The card uses the current Aino login and balance. Opening provisions or locates the workspace; it does not establish a MoMo workspace session or issue a model key. The workspace retains its existing Aino sign-in step with the same account. There is no new account store, wallet, plan or customer-selected workspace configuration.
+
+The operator must configure both settings; they are empty by default:
+
+```yaml
+momo:
+  fleet_origin: ""
+  workspace_domain: ""
+```
+
+The corresponding environment variables are `MOMO_FLEET_ORIGIN` and `MOMO_WORKSPACE_DOMAIN`. Setting only one keeps the entry disabled. The Fleet origin must be an HTTPS origin with no credentials, path, trailing slash, query or fragment. HTTP is accepted only for localhost/loopback fixtures. The workspace domain is the same DNS domain configured for Fleet, without a wildcard, scheme, port or path. No production hostname is selected automatically.
+
+The dashboard calls authenticated `GET /api/v1/momo/workspace`, which exposes only `enabled`. The card remains hidden until this returns true. An explicit click sends `POST /api/v1/momo/workspace` with `{}` through the existing panel API client, including its existing JWT refresh behavior. This route inherits panel authentication, backend-mode restrictions, audit and per-user limits; provisioning also uses the existing heavy-operation limit.
+
+The authenticated first hop checks the browser's existing JWT and session binding. Aino then issues a dedicated workspace grant and forwards only `POST <fleet_origin>/aino/workspace` with `{}` and `Authorization: Bearer <workspaceGrant>`. The browser JWT, cookies, IP and User-Agent are not forwarded. Customer-selected settings are rejected before dispatch. The upstream client allows 90 seconds and refuses redirects, so the grant cannot follow an upstream redirect to another destination. The browser and upstream error response never receive either secret.
+
+Fleet must validate the opaque grant with `POST <aino_origin>/api/v1/momo/workspace/verify`, bearer grant and body `{}`. Successful verification returns Aino's standard envelope with `data: {id: <positive account ID>}`. This anonymous route uses the existing fail-closed IP limiter and backend-mode guard; it does not invoke ordinary panel JWT or session-binding middleware. Disabled configuration returns 404, invalid/expired authorization 401, and unavailable account/session validation 503. Query parameters or a nonempty JSON object are rejected.
+
+The grant has fixed purpose `momo_workspace_open`, issuer `aino:momo-workspace`, type `momo-workspace-grant+jwt` and audience equal to the operator's exact Fleet origin. Its HMAC key is derived from `JWT.Secret` with domain separation, so panel JWTs and workspace grants are mutually unusable. Its lifetime is at most 60 seconds and cannot exceed the original access token or active refresh-family deadline. Issuance and verification check current active/nondeleted account, resolved token version and a live refresh token in the original session family through the existing `ActiveFamilyDeadline` capability. Revoked sessions and stale family-set members fail closed. Access-only legacy sessions require a current normal Aino login. The grant may be reused within its short lifetime only for Fleet's idempotent account-bound workspace opening; there is no new refresh token, wallet, login screen or replay database. Fleet must reject ordinary browser JWTs and must not fall back to `/auth/me`.
+
+The response exposes only `reused` and the workspace's `slug`, `url` and `status`. Its URL must be exactly `https://<slug>.<workspace_domain>` with no credentials, port, path, query or fragment. A malformed response, mismatched host or unknown status is refused. The browser navigates only when the workspace is running. A suspended workspace displays a contact-support message and does not navigate, retry automatically or invoke any resume API. The browser allows up to 100 seconds for provisioning, beyond the 90-second upstream deadline and Fleet's initial health-check wait. Failed requests offer an explicit retry using the same authenticated identity; Fleet's account binding reuses a workspace already accepted before a timeout. Navigation never includes the account token in the URL.
+
+The external Fleet ingress must expose only the exact `/aino/workspace` path to its private agent socket. This Aino integration does not configure an ingress, provision Linux resources or change Fleet admission policy. Operator setup, isolated Linux acceptance and customer trial authorization remain separate from enabling this setting.
+
+Verification uses disposable loopback HTTP services and a fresh browser profile. Backend tests cover configuration defaults, grant-only forwarding, grant scope/lifetime/parent-session and token separation, body rejection, authentication, anonymous/provisioning limits, no redirects and destination validation. Frontend tests cover hidden/default state, explicit opening, duplicate-click prevention, failure/retry, suspended state and stale-account responses. Browser verification must exercise running navigation, suspended non-navigation, disabled hiding and failed-request retry using the real Vue component; it must not use existing preview data, production endpoints or real account credentials.

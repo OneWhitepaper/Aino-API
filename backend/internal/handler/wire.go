@@ -187,6 +187,7 @@ func ProvideHandlers(
 	iqRadarHandler *IQRadarHandler,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
+	momoWorkspaceHandler *MomoWorkspaceHandler,
 	mcpOAuthHandler *MCPOAuthHandler,
 	apiKeyHandler *APIKeyHandler,
 	usageHandler *UsageHandler,
@@ -218,6 +219,7 @@ func ProvideHandlers(
 		IQRadar:          iqRadarHandler,
 		Auth:             authHandler,
 		User:             userHandler,
+		MomoWorkspace:    momoWorkspaceHandler,
 		MCPOAuth:         mcpOAuthHandler,
 		APIKey:           apiKeyHandler,
 		Usage:            usageHandler,
@@ -250,6 +252,7 @@ var ProviderSet = wire.NewSet(
 	// Top-level handlers
 	NewAuthHandler,
 	NewUserHandler,
+	NewMomoWorkspaceHandler,
 	NewMCPOAuthHandler,
 	NewAPIKeyHandler,
 	NewUsageHandler,

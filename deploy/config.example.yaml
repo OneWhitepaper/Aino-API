@@ -182,6 +182,16 @@ mcp:
   # Environment / 环境变量: MCP_PUBLIC_URL
   public_url: ""
 
+momo:
+  # Both destinations are operator-managed; empty values keep the customer entry disabled.
+  # Fleet receives only POST /aino/workspace with a short-lived workspace grant.
+  # Require HTTPS, except loopback HTTP for isolated fixtures. Do not include a path or trailing slash.
+  # Environment: MOMO_FLEET_ORIGIN
+  fleet_origin: ""
+  # Must match Fleet's workspace domain. Returned URLs must be exactly https://<slug>.<domain>.
+  # Environment: MOMO_WORKSPACE_DOMAIN
+  workspace_domain: ""
+
 # =============================================================================
 # Security Configuration
 # 安全配置

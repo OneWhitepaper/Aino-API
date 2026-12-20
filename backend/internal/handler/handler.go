@@ -52,6 +52,7 @@ type Handlers struct {
 	IQRadar          *IQRadarHandler
 	Auth             *AuthHandler
 	User             *UserHandler
+	MomoWorkspace    *MomoWorkspaceHandler
 	MCPOAuth         *MCPOAuthHandler
 	APIKey           *APIKeyHandler
 	Usage            *UsageHandler
